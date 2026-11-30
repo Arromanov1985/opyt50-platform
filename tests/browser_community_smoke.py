@@ -251,6 +251,56 @@ def run_browser(browser, base, database):
         published = checked(approved.value)["profile"]
         assert published["status"] == "published"
 
+        # Review a synthetic employer task through the real owner/moderator
+        # UI, then verify catalogue filtering and immediate withdrawal.
+        owner_tasks = employer.context.new_page()
+        review_tasks = admin.context.new_page()
+        catalog_tasks = anna.context.new_page()
+        try:
+            owner_tasks.bring_to_front()
+            owner_tasks.goto(base + "/community/employer-tasks",wait_until="networkidle")
+            owner_card=owner_tasks.locator("#task-list [data-task-id]").filter(has_text="Улучшить складской учёт")
+            expect(owner_card).to_have_count(1)
+            task_id=owner_card.get_attribute("data-task-id")
+            assert checked(anna.request.get(base+"/api/community/task-catalog"))["tasks"] == []
+            owner_tasks.once("dialog",lambda dialog: dialog.accept())
+            owner_card.locator('[data-action="submit-review"]').click()
+            expect(owner_card).to_contain_text("На проверке")
+            assert checked(anna.request.get(base+"/api/community/task-catalog"))["tasks"] == []
+            review_tasks.bring_to_front()
+            review_tasks.goto(base+"/community/employer-task-reviews",wait_until="networkidle")
+            review_card=review_tasks.locator(f'[data-market-task="{task_id}"]')
+            expect(review_card).to_contain_text("Улучшить складской учёт")
+            review_tasks.once("dialog",lambda dialog: dialog.accept())
+            review_card.locator('button[value="approve"]').click()
+            expect(review_card).to_have_count(0)
+            catalog_tasks.bring_to_front()
+            catalog_tasks.goto(base+"/community/task-catalog",wait_until="networkidle")
+            catalog_card=catalog_tasks.locator(f'[data-market-task="{task_id}"]')
+            expect(catalog_card).to_contain_text("Улучшить складской учёт")
+            catalog_tasks.locator("#market-q").fill("Несуществующая компетенция")
+            catalog_tasks.locator('#market-filter [type="submit"]').click()
+            expect(catalog_card).to_have_count(0)
+            catalog_tasks.locator("#market-q").fill("ЛОГИСТИКА")
+            catalog_tasks.locator('#market-filter [type="submit"]').click()
+            expect(catalog_card).to_be_visible()
+            catalog_tasks.set_viewport_size({"width":390,"height":844})
+            capture(catalog_tasks,"employer-task-catalog-mobile.png")
+            owner_tasks.bring_to_front()
+            owner_tasks.reload(wait_until="networkidle")
+            expect(owner_card).to_contain_text("В каталоге")
+            owner_tasks.once("dialog",lambda dialog: dialog.accept())
+            owner_card.locator('[data-action="withdraw-review"]').click()
+            expect(owner_card).to_contain_text("Отозвано")
+            catalog_tasks.bring_to_front()
+            catalog_tasks.reload(wait_until="networkidle")
+            expect(catalog_card).to_have_count(0)
+            assert visitor.request.get(base+"/api/community/task-catalog").status == 401
+        finally:
+            catalog_tasks.close()
+            review_tasks.close()
+            owner_tasks.close()
+
         public_response = visitor.request.get(base + "/people/" + person_id)
         assert public_response.status == 200, public_response.text()
         assert "no-store" in public_response.headers.get("cache-control", "")
