@@ -54,9 +54,10 @@
       "code": "employer_profiles",
       "tables": [
         "employer_profiles",
-        "employer_public_profiles"
+        "employer_public_profiles",
+        "community_employer_tasks"
       ],
-      "purpose": "Карточка работодателя",
+      "purpose": "Карточка работодателя и приватные черновики проектных задач",
       "start_event": "account_termination_or_goal_achieved",
       "systems": [
         "primary_database",

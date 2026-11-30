@@ -30,9 +30,11 @@ ADDITIONAL_ASSETS = ("journal.js", "growth-admin.css", "journal-admin.js", "jour
 # Verify their bytes without requiring references in static/index.html.
 PUBLIC_PAGE_STYLES = ("journal.css", "vacancy-share.css", "employer-share.css", "employer-directory.css")
 COMMUNITY_ASSETS = ("community.js", "community.css")
-CHECKED_ASSETS = CLIENT_ASSETS + ADDITIONAL_ASSETS + PUBLIC_PAGE_STYLES + COMMUNITY_ASSETS
+TASK_ASSETS = ("employer-tasks.js", "employer-tasks.css")
+CHECKED_ASSETS = CLIENT_ASSETS + ADDITIONAL_ASSETS + PUBLIC_PAGE_STYLES + COMMUNITY_ASSETS + TASK_ASSETS
 COMMUNITY_PRIVATE_ROUTES = {
     "profile": "/api/community/profile",
+    "employer_tasks": "/api/community/employer-tasks",
     "connections": "/api/community/connections",
     "moderation_profiles": "/api/admin/community/profiles",
     "moderation_reports": "/api/admin/community/reports",

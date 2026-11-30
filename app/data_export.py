@@ -265,6 +265,12 @@ def build_personal_data_snapshot(db, user_id: int) -> dict:
                FROM vacancy_drafts WHERE employer_id=?
                ORDER BY updated_at DESC,id DESC""",
         )
+        section(
+            "my_employer_tasks",
+            """SELECT id,title,skills,problem,expected_result,meeting_format,commitment,city,terms,
+                      state,version,created_at,updated_at
+               FROM community_employer_tasks WHERE employer_id=? ORDER BY updated_at DESC,id DESC""",
+        )
         # Do not export candidate IDs, contact details or applicant profiles.
         section(
             "my_invitation_actions",
