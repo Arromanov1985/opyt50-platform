@@ -1990,7 +1990,7 @@
       else if(action==='discovery-feed-page'){state.discoveryFeedPage=Number(button.dataset.page);await loadDiscovery();}
       else if(action==='clear-discovery')clearDiscovery();
       else if(action==='use-club-topic'){
-        const form=$('#feed-compose-form'),topic=clubTopic(state.group);
+        const form=$('#feed-compose-form'),topic=$('#club-topic-title')?.textContent;
         if(!form||!topic||!state.group?.joined)return;
         if(form.elements.title.value.trim()||form.elements.body.value.trim()){
           notice('Ваш текст сохранён в форме. Сначала закончите текущую публикацию.','warning');
@@ -2047,11 +2047,18 @@
   let groupView='all';
   async function loadGroups(){
     const request=++state.groupsRequest,owner=state.user?.id;
-    const result=await api('/api/community/groups');
-    if(request!==state.groupsRequest)return;
-    // This list contains private membership status. Confirm the same account
-    // before displaying it, including after switching tabs.
-    const current=(await api('/api/me')).user;
+    let result,current;
+    try{
+      result=await api('/api/community/groups');
+      if(request!==state.groupsRequest)return;
+      // Confirm the account before displaying private membership status.
+      current=(await api('/api/me')).user;
+    }catch(error){
+      if(request!==state.groupsRequest)return;
+      $('#groups-list').textContent='Не удалось подтвердить доступ. Обновите список.';
+      $('#groups-summary').textContent='';
+      throw error;
+    }
     if(request!==state.groupsRequest)return;
     if(current?.id!==owner||current.role!==state.user?.role){
       $('#groups-list').textContent='Аккаунт изменился. Обновите страницу.';
@@ -2077,16 +2084,21 @@
     $('#groups-filter').addEventListener('change',event=>{groupView=event.target.value;loadGroups().catch(error=>notice(error.message,'error'));});
     await loadGroups();
   }
+  let groupsRefresh=null;
   function suspendGroups(){
     if(mode!=='groups'||!$('#groups-list'))return;
     ++state.groupsRequest;
+    groupsRefresh=null;
     $('#groups-list').textContent='Проверим доступ при возвращении.';
     $('#groups-summary').textContent='';
   }
-  let groupsRefresh=null;
   function refreshGroupsOnReturn(){
     if(mode!=='groups'||document.hidden||!$('#groups-list')||groupsRefresh)return;
-    groupsRefresh=loadGroups().catch(error=>notice(error.message,'error')).finally(()=>{groupsRefresh=null;});
+    suspendGroups();
+    const task=loadGroups().catch(error=>notice(error.message,'error')).finally(()=>{
+      if(groupsRefresh===task)groupsRefresh=null;
+    });
+    groupsRefresh=task;
   }
   async function changeGroup(button){
     const join=button.dataset.action==='join-group',id=button.dataset.id;
@@ -2094,6 +2106,9 @@
       await api('/api/community/groups/'+encodeURIComponent(id)+'/membership',{method:join?'PUT':'DELETE',body:{}});
       notice(join?'Вы вступили в группу.':'Вы вышли из группы. Ранее опубликованные тексты сохранены.');
       await loadGroups();
+      const card=[...document.querySelectorAll('#groups-list [data-group-slug]')].find(node=>node.dataset.groupSlug===id);
+      const next=card?.querySelector('[data-action="join-group"],[data-action="leave-group"]');
+      if(!document.hidden)(next||$('#groups-filter'))?.focus({preventScroll:true});
     });
   }
 
