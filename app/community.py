@@ -259,6 +259,25 @@ COMMUNITY_DDL = (
         group_slug TEXT NOT NULL CHECK(group_slug IN ('engineering','management','sales','education','finance','technology','operations','career'))
     )""",
     "CREATE INDEX IF NOT EXISTS idx_community_group_posts_slug ON community_group_posts(group_slug,entry_id)",
+    """CREATE TABLE IF NOT EXISTS community_employer_tasks (
+        id TEXT PRIMARY KEY,
+        employer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        client_key TEXT NOT NULL,
+        title TEXT NOT NULL,
+        skills TEXT NOT NULL,
+        problem TEXT NOT NULL,
+        expected_result TEXT NOT NULL,
+        meeting_format TEXT NOT NULL CHECK(meeting_format IN ('online','offline','hybrid')),
+        commitment TEXT NOT NULL CHECK(commitment IN ('one_off','regular','flexible')),
+        city TEXT NOT NULL DEFAULT '',
+        terms TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL DEFAULT 'draft' CHECK(state IN ('draft','archived')),
+        version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(employer_id,client_key)
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_community_employer_tasks_owner ON community_employer_tasks(employer_id,updated_at,id)",
     """CREATE TABLE IF NOT EXISTS community_opportunities (
         entry_id TEXT PRIMARY KEY REFERENCES community_feed_entries(id) ON DELETE CASCADE,
         intent TEXT NOT NULL CHECK(intent IN ('offer','seek','organize','join')),
@@ -1206,6 +1225,9 @@ def install_community_routes(app) -> None:
 
     from .community_portfolio import install_portfolio_routes
     install_portfolio_routes(app, community_user, throttle, get_connection, allowed, record_security_event)
+
+    from .employer_tasks import install_employer_task_routes
+    install_employer_task_routes(app, community_user, throttle, get_connection, allowed)
 
     from .community_reputation import install_reputation_routes
     install_reputation_routes(app, community_user, throttle, get_connection, allowed, record_security_event)

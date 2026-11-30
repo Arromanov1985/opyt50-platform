@@ -95,6 +95,28 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
             _checked(client.post("/api/login", headers=XHR, json={"email": email, "password": PASSWORD}))
             _checked(client.get("/api/me"))
 
+        task_url = "/api/community/employer-tasks"
+        employer_actor = str(_checked(employer.get("/api/me"))["user"]["id"])
+        task_headers = {**XHR, "X-Community-Actor": employer_actor}
+        task_payload = {"client_key": str(uuid4()), "title": "Аудит процессов",
+                        "skills": "Логистика", "problem": "Нужно проверить процессы склада.",
+                        "expected_result": "Подготовить рекомендации для команды.",
+                        "meeting_format": "online", "commitment": "one_off"}
+        task = _checked(employer.post(task_url, headers=task_headers, json=task_payload))["task"]
+        assert _checked(employer.post(task_url, headers=task_headers, json=task_payload))["task"] == task
+        assert _checked(employer.get(task_url))["tasks"] == [task]
+        assert visitor.get(task_url).status_code == 401
+        assert candidate.get(task_url).status_code == 403
+        task_fields = {key:value for key,value in task_payload.items() if key!="client_key"}
+        task_fields["title"] = "Аудит логистики"
+        edited_task = _checked(employer.put(task_url+"/"+task["id"],headers=task_headers,
+                            json={**task_fields,"expected_version":task["version"]}))["task"]
+        assert edited_task["version"] == task["version"]+1
+        archived_task = _checked(employer.put(task_url+"/"+task["id"]+"/state",headers=task_headers,
+                                 json={"state":"archived","expected_version":edited_task["version"]}))["task"]
+        assert archived_task["state"] == "archived"
+        assert _checked(employer.get("/api/account/data-export"))["sections"]["my_employer_tasks"][0] == archived_task
+
         assert _checked(visitor.get("/api/community/people"))["total"] == 0
         own = _checked(candidate.get("/api/community/profile"))["profile"]
         assert own["version"] == 0 and own["public_name"] == ""

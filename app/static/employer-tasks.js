@@ -1,0 +1,167 @@
+/* Private employer task editor. No persisted browser drafts or public posts. */
+'use strict';
+(()=>{
+  const $=selector=>document.querySelector(selector);
+  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const base='/api/community/employer-tasks', root=$('#task-workspace'), access=$('#task-access');
+  const fields=['title','skills','problem','expected_result','meeting_format','commitment','city','terms'];
+  const formats={online:'Онлайн',offline:'Лично',hybrid:'Смешанный'};
+  const commitments={one_off:'Разовая задача',regular:'Регулярное участие',flexible:'По договорённости'};
+  let actor=null, rows=[], editable=false, limit=30, editor=null, dirty=false, ready=false;
+  let epoch=0, check=null, pending=null;
+  const message=(text,error=false)=>{const node=$('#task-status');node.textContent=text;node.className=error?'notice error':'help';};
+  async function api(path,method='GET',body,owner=actor){
+    const headers={};
+    if(path.startsWith(base)&&owner!==null)headers['X-Community-Actor']=String(owner);
+    if(body!==undefined){headers['Content-Type']='application/json';headers['X-Requested-With']='OPYT50';}
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),20000);
+    try{
+      const response=await fetch(path,{method,headers,credentials:'same-origin',cache:'no-store',signal:controller.signal,
+        ...(body===undefined?{}:{body:JSON.stringify(body)})});
+      let data={};try{data=await response.json();}catch{}
+      if(!response.ok){
+        const detail=typeof data.detail==='string'?data.detail:
+          Array.isArray(data.detail)?data.detail.map(x=>x.msg||'').join(' '):'Не удалось выполнить действие.';
+        const e=new Error(detail);e.status=response.status;throw e;
+      }
+      return data;
+    }catch(error){
+      if(error.name==='AbortError'||error instanceof TypeError)throw new Error('Нет подтверждения от сервера. Обновите список или повторите сохранение с теми же данными.');
+      throw error;
+    }finally{clearTimeout(timer);}
+  }
+  function hidePrivate(){
+    ++epoch;check=null;ready=false;root.hidden=true;root.replaceChildren();access.replaceChildren();
+  }
+  function clearOwner(){
+    actor=null;rows=[];editor=null;dirty=false;editable=false;pending=null;
+  }
+  function gate(text){
+    root.hidden=true;root.replaceChildren();
+    access.innerHTML='<section class="panel"><p>'+esc(text)+'</p><div class="actions"><a class="button primary" href="/#account">Перейти в личный кабинет</a><button class="button secondary" type="button" id="task-retry">Проверить снова</button></div></section>';
+    $('#task-retry').addEventListener('click',activate);
+  }
+  async function activate(){
+    if(document.hidden)return;
+    if(check)return check;
+    const ticket=++epoch;
+    ready=false;root.hidden=true;root.replaceChildren();access.replaceChildren();
+    message('Проверяем доступ к черновикам…');
+    const task=(async()=>{
+      try{
+        let user;
+        try{user=(await api('/api/me')).user;}
+        catch(error){if(error.status!==401)throw error;user=null;}
+        if(ticket!==epoch||document.hidden)return;
+        if(!user||user.role!=='employer'){
+          clearOwner();message('Раздел доступен работодателям.');
+          gate('Войдите в существующий аккаунт работодателя.');return;
+        }
+        if(actor!==user.id){clearOwner();actor=user.id;}
+        const data=await api(base);
+        if(ticket!==epoch||document.hidden)return;
+        if(!Array.isArray(data.tasks))throw new Error('Не удалось получить список задач.');
+        rows=data.tasks;editable=data.can_edit===true;limit=data.limit;
+        ready=true;message(editable?'Черновики видны только вашей компании.':
+          data.has_company?'Редактирование временно ограничено. Черновики доступны для чтения.':'Заполните профиль компании, чтобы создавать задачи.');
+        draw();
+      }catch(error){
+        if(ticket!==epoch||document.hidden)return;
+        message(error.message,true);gate('Не удалось подтвердить доступ. Данные скрыты.');
+      }
+    })();
+    check=task;task.finally(()=>{if(check===task)check=null;});
+    return task;
+  }
+  function blank(){
+    return {title:'',skills:'',problem:'',expected_result:'',meeting_format:'online',commitment:'one_off',city:'',terms:''};
+  }
+  function editFields(task){
+    return Object.fromEntries(fields.map(field=>[field,task[field]||'']));
+  }
+  const input=(name,label,max,required=true)=>'<div class="field"><label for="task-'+name+'">'+label+'</label><input id="task-'+name+'" name="'+name+'" maxlength="'+max+'" value="'+esc(editor.values[name])+'"'+(required?' required':'')+'></div>';
+  const area=(name,label,max,required=true)=>'<div class="field"><label for="task-'+name+'">'+label+'</label><textarea id="task-'+name+'" name="'+name+'" maxlength="'+max+'" rows="3"'+(required?' required':'')+'>'+esc(editor.values[name])+'</textarea></div>';
+  function select(name,label,values){
+    return '<div class="field"><label for="task-'+name+'">'+label+'</label><select id="task-'+name+'" name="'+name+'" required>'+Object.entries(values).map(([value,label])=>'<option value="'+value+'"'+(editor.values[name]===value?' selected':'')+'>'+esc(label)+'</option>').join('')+'</select></div>';
+  }
+  function card(t){
+    const id=esc(t.id), archived=t.state==='archived';
+    return '<article class="panel task-card" data-task-id="'+id+'"><span class="tag">'+(archived?'В архиве':'Черновик')+'</span><h3>'+esc(t.title)+'</h3><p class="help">'+esc(formats[t.meeting_format]||'')+' · '+esc(commitments[t.commitment]||'')+'</p><p class="multiline">'+esc(t.expected_result)+'</p>'+
+      (editable?'<div class="actions">'+(archived?'':'<button class="button primary compact" type="button" data-action="edit" data-id="'+id+'">Редактировать</button>')+'<button class="button secondary compact" type="button" data-action="'+(archived?'restore':'archive')+'" data-id="'+id+'">'+(archived?'Восстановить':'В архив')+'</button></div>':'')+'</article>';
+  }
+  function draw(){
+    if(!ready||document.hidden)return;
+    root.hidden=false;
+    const buttons='<div class="actions">'+(editable?'<button class="button primary" type="button" id="task-new"'+(rows.length>=limit?' disabled':'')+'>Новая задача</button>':'')+'<button class="button secondary" type="button" id="task-refresh">Обновить список</button></div>';
+    const form=editor&&editable?'<section class="panel task-editor"><h2>'+ (editor.id?'Редактирование задачи':'Новая задача')+'</h2><form id="task-form" class="profile-form">'+input('title','Название задачи *',140)+area('skills','Необходимые навыки *',400)+area('problem','Проблема или задача *',2000)+area('expected_result','Ожидаемый результат *',1200)+select('meeting_format','Формат',formats)+select('commitment','Тип участия',commitments)+input('city','Город (для личных и смешанных встреч)',80,false)+area('terms','Сроки и вознаграждение по договорённости',400,false)+'<p class="help">Сохранение не публикует задачу. Не указывайте контакты или персональные данные.</p><div class="actions"><button class="button primary" type="submit">Сохранить черновик</button><button class="button secondary" type="button" id="task-cancel">Отмена</button></div></form></section>':'<section class="panel task-editor"><h2>Конкретный результат вместо вакансии</h2><p>Выберите черновик или создайте задачу. Например, провести аудит процессов, обучить команду или разработать план продаж.</p><p class="help">Архивные задачи остаются в личном кабинете и могут быть восстановлены.</p></section>';
+    root.innerHTML=buttons+'<p class="help">Задач: '+rows.length+' из '+limit+' (включая архив).</p><div class="task-layout"><div id="task-list">'+(rows.length?rows.map(card).join(''):'<section class="panel"><p>Пока нет черновиков.</p></section>')+'</div>'+form+'</div>';
+    if(pending){root.querySelectorAll('button,input,textarea,select').forEach(node=>node.disabled=true);}
+  }
+  function discard(){
+    return !dirty||window.confirm('Несохранённые изменения будут потеряны. Продолжить?');
+  }
+  function upsert(task){
+    rows=[task,...rows.filter(row=>row.id!==task.id)].sort((a,b)=>b.updated_at.localeCompare(a.updated_at)||b.id.localeCompare(a.id));
+  }
+  async function mutate(path,method,body,kind){
+    if(pending||!ready||!editable||document.hidden)return;
+    const owner=actor,ticket=epoch,token={};
+    pending=token;draw();message('Сохраняем…');
+    try{
+      const data=await api(path,method,body,owner);
+      if(ticket!==epoch||actor!==owner||document.hidden)return;
+      if(!data.task)throw new Error('Сервер не подтвердил сохранение. Обновите список.');
+      upsert(data.task);
+      if(kind==='save'){editor=null;dirty=false;}
+      if(kind==='archive'&&editor?.id===data.task.id){editor=null;dirty=false;}
+      message(kind==='save'?'Черновик сохранён. Он не опубликован.':kind==='archive'?'Задача перенесена в архив.':'Задача восстановлена.');
+    }catch(error){
+      if(ticket===epoch&&actor===owner&&!document.hidden)message(error.message,true);
+    }finally{
+      if(pending===token){pending=null;if(ready&&!document.hidden)draw();}
+    }
+  }
+  root.addEventListener('input',event=>{
+    if(editor&&event.target.form?.id==='task-form'&&fields.includes(event.target.name)){
+      editor.values[event.target.name]=event.target.value;dirty=true;
+    }
+  });
+  root.addEventListener('submit',event=>{
+    if(event.target.id!=='task-form')return;event.preventDefault();
+    if(!editor||!editable||pending)return;
+    const values=Object.fromEntries(new FormData(event.target));editor.values=values;dirty=true;
+    if(values.meeting_format!=='online'&&!values.city.trim()){message('Укажите город для личной или смешанной встречи.',true);return;}
+    const path=editor.id?base+'/'+encodeURIComponent(editor.id):base;
+    const payload={...values,...(editor.id?{expected_version:editor.version}:{client_key:editor.client_key})};
+    mutate(path,editor.id?'PUT':'POST',payload,'save');
+  });
+  root.addEventListener('click',event=>{
+    const button=event.target.closest('button');if(!button||button.disabled||pending)return;
+    if(button.id==='task-refresh'){activate();return;}
+    if(button.id==='task-new'){
+      if(!editable||!discard())return;
+      if(!window.crypto?.randomUUID){message('Браузер не поддерживает безопасное создание черновика.',true);return;}
+      editor={id:null,client_key:crypto.randomUUID(),values:blank()};dirty=false;draw();$('#task-title')?.focus();return;
+    }
+    if(button.id==='task-cancel'){if(discard()){editor=null;dirty=false;draw();}return;}
+    const task=rows.find(row=>row.id===button.dataset.id);if(!task||!editable)return;
+    if(button.dataset.action==='edit'){
+      if(!discard())return;editor={id:task.id,version:task.version,values:editFields(task)};dirty=false;draw();$('#task-title')?.focus();return;
+    }
+    const action=button.dataset.action;
+    if(action==='archive'||action==='restore'){
+      if(action==='archive'&&editor?.id===task.id&&!discard())return;
+      mutate(base+'/'+encodeURIComponent(task.id)+'/state','PUT',
+        {expected_version:task.version,state:action==='archive'?'archived':'draft'},action);
+    }
+  });
+  const reading=$('#task-reading-mode'), applyReading=enabled=>{document.body.classList.toggle('comfortable-view',enabled);reading.setAttribute('aria-pressed',String(enabled));};
+  try{applyReading(localStorage.getItem('stazhno-large-text')==='yes');}catch{applyReading(false);}
+  reading.addEventListener('click',()=>{const enabled=reading.getAttribute('aria-pressed')!=='true';applyReading(enabled);try{localStorage.setItem('stazhno-large-text',enabled?'yes':'no');}catch{}});
+  window.addEventListener('beforeunload',event=>{if(dirty||pending){event.preventDefault();event.returnValue='';}});
+  window.addEventListener('pagehide',hidePrivate);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){hidePrivate();message('Доступ проверим при возврате.');}else activate();});
+  window.addEventListener('pageshow',event=>{if(event.persisted)activate();});
+  window.addEventListener('focus',()=>{if(!document.hidden)activate();});
+  activate();
+})();
