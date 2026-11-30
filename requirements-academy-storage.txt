@@ -1,5 +1,5 @@
 # Optional server-only SDK; not installed/enabled by default.
-boto3>=1.35,<2
+boto3>=1.44.12,<2
 
 # Optional decoder; needed for verified images.
 Pillow>=11.3,<14
