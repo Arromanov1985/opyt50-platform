@@ -56,7 +56,7 @@
       const confirmed=await me();if(ticket!==epoch||document.hidden)return;
       if(!valid(confirmed,owner)){clear();controls.replaceChildren();message('Аккаунт изменился. Обновите страницу.',true);return;}
       if(!Array.isArray(data.tasks))throw new Error('Не удалось получить задачи.');
-      actor=owner;entries=data.tasks;page=data.page;filterForm();draw(data);message(moderation?'Проверьте все условия до решения.':'Одобрение относится к содержанию задачи, а не к гарантии сотрудничества.');
+      actor=owner;entries=data.tasks;page=data.page;if(!controls.querySelector('#market-filter'))filterForm();draw(data);message(moderation?'Проверьте все условия до решения.':'Одобрение относится к содержанию задачи, а не к гарантии сотрудничества.');
     }catch(e){if(ticket===epoch&&!document.hidden){list.replaceChildren();pager.replaceChildren();controls.innerHTML='<p><a href="/community/profile">Открыть профиль</a> · <button type="button" class="button secondary" id="market-retry">Повторить</button></p>';message(e.message||'Доступ не подтверждён.',true);}}
     finally{if(ticket===epoch){busy=false;list.setAttribute('aria-busy','false');}}
   }
