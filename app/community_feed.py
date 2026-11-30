@@ -59,9 +59,16 @@ visible AS (
 SELECT v.id,v.parent_id,v.kind,v.title,v.body,v.created_at,v.published_at,
        v.public_id,v.public_name,v.headline,v.followed,v.saved,
        v.opportunity_intent,v.opportunity_format,v.opportunity_commitment,v.city AS opportunity_city,v.group_slug,
-       (SELECT root.title FROM visible root WHERE root.id=v.parent_id) AS root_title
+       (SELECT root.title FROM visible root WHERE root.id=v.parent_id) AS root_title,
+       CASE WHEN qr.author_id=actor.viewer_id AND v.author_id<>actor.viewer_id
+            THEN 1 ELSE 0 END AS can_thank,
+       CASE WHEN qr.id IS NOT NULL AND qr.author_id<>v.author_id
+                 AND (qr.author_id=actor.viewer_id OR v.author_id=actor.viewer_id)
+            THEN th.created_at ELSE NULL END AS private_thanks_at
 FROM visible v CROSS JOIN viewer actor
-WHERE (?<>0 OR COALESCE(v.parent_id,'')=?)
+LEFT JOIN visible qr ON qr.id=v.parent_id AND qr.kind='question' AND qr.parent_id IS NULL
+LEFT JOIN community_question_thanks th ON th.answer_id=v.id
+WHERE (?<>0 OR ?<>0 OR COALESCE(v.parent_id,'')=?)
   AND (?=0 OR v.followed=1)
   AND (?=0 OR (
       v.parent_id IS NOT NULL AND v.author_id<>actor.viewer_id
@@ -91,7 +98,10 @@ WHERE (?<>0 OR COALESCE(v.parent_id,'')=?)
   AND (v.parent_id IS NULL OR EXISTS (
     SELECT 1 FROM visible root WHERE root.id=v.parent_id AND root.parent_id IS NULL
   ))
-ORDER BY v.published_at DESC,v.id DESC LIMIT ? OFFSET ?
+  AND (?=0 OR (v.author_id=actor.viewer_id AND qr.id IS NOT NULL
+               AND qr.author_id<>v.author_id AND th.created_at IS NOT NULL))
+ORDER BY CASE WHEN ?=1 THEN th.created_at END DESC,
+         v.published_at DESC,v.id DESC LIMIT ? OFFSET ?
 """
 
 
@@ -179,14 +189,15 @@ def _visible(db, viewer: int, parent: str = "", entry_id: str = "",
              opportunity_only: bool = False, intent: str = "", meeting_format: str = "",
              commitment: str = "", city: str = "", saved_page: int = 0,
              exclude_self: bool = False, match_profile: bool = False, group_slug: str = "",
-             author_public_id: str = "") -> dict:
+             author_public_id: str = "", thanks_received: bool = False) -> dict:
     rows = db.execute(_VISIBLE_SQL, (
-        viewer, alerts, parent, int(following), alerts, alerts,
+        viewer, alerts, int(thanks_received), parent, int(following), alerts, alerts,
         entry_id, entry_id, kind, kind, int(exclude_self), group_slug, group_slug,
         author_public_id, author_public_id, int(bool(saved_page)),
         PAGE_SIZE, max(0, saved_page - 1) * PAGE_SIZE, int(opportunity_only),
         intent, intent, meeting_format, meeting_format, commitment, commitment, city, city,
         q, q, q, int(opportunity_only or match_profile), q, q,
+        int(thanks_received), int(thanks_received),
         PAGE_SIZE + 1, (page - 1) * PAGE_SIZE,
     )).fetchall()
     entries, followed, saved = [], set(), []
@@ -207,8 +218,14 @@ def _visible(db, viewer: int, parent: str = "", entry_id: str = "",
         if opportunity:
             item["opportunity"] = {**opportunity, "city": opportunity_city}
         root_title = item.pop("root_title")
-        if alerts:
+        can_thank = item.pop("can_thank")
+        thanks_at = item.pop("private_thanks_at")
+        if alerts or thanks_received:
             item["root_title"] = root_title
+        if parent and can_thank:
+            item["can_thank"] = True
+        if (parent or thanks_received) and thanks_at:
+            item["private_thanks_at"] = thanks_at
         entries.append(item)
     return {"entries": entries, "following_public_ids": sorted(followed), "saved_entry_ids": saved,
             "page": page, "has_more": len(rows) > PAGE_SIZE}
@@ -480,5 +497,8 @@ def install_feed_routes(app, community_user, throttle, get_connection, allowed, 
 
     from .community_discovery import install_discovery_routes
     install_discovery_routes(app, community_user, throttle, get_connection, reader, can_publish)
+
+    from .community_questions import install_question_routes
+    install_question_routes(app, community_user, throttle, get_connection, reader, allowed)
 
     install_group_routes(app, community_user, throttle, get_connection, reader, allowed)

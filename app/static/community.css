@@ -188,3 +188,19 @@
 .person-opportunity-card .actions{flex-wrap:wrap}
 .person-opportunity-card .opportunity-facts{margin:8px 0 12px}
 @media(max-width:480px){.person-opportunities-toolbar{align-items:stretch;flex-direction:column}.person-opportunity-card .actions .button{width:100%}.person-opportunities-toolbar p{min-width:0}}
+
+/* Ask an experienced colleague: reuse readable feed controls, no public scores. */
+body[data-community-page="questions"] #community-content{font-size:1.125em;min-width:0}
+body[data-community-page="questions"] .section-heading{flex-wrap:wrap}
+body[data-community-page="questions"] .feed-card .button,
+body[data-community-page="questions"] .question-thanks-panel .button{min-height:44px;max-width:100%;white-space:normal}
+body[data-community-page="questions"] .feed-card .actions .text-button{min-height:44px}
+.question-original{padding:1rem;background:var(--pale);border-radius:10px;margin-bottom:1rem;overflow-wrap:anywhere}
+.question-original p{margin:0}
+.question-thanks-received{margin:0;padding:.7rem 1rem;border:1px solid #b4d4bc;border-radius:9px;color:var(--green-dark);background:var(--pale)}
+.question-thank[aria-pressed="true"]{background:var(--pale);border-color:#8cb8a2}
+.question-thanks-panel .section-heading{gap:8px;margin-bottom:.5rem;align-items:center}
+.question-thanks-item{padding:.8rem 0;border-top:1px solid var(--line)}
+.question-thanks-item h3{overflow-wrap:anywhere}
+body[data-community-page="questions"] .pager{gap:8px;flex-wrap:wrap}
+body[data-community-page="questions"] .feed-consent{min-height:48px}

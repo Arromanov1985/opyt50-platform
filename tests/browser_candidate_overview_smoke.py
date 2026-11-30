@@ -273,7 +273,7 @@ def run_overview(page):
     expect(dashboard.locator(".today-date")).not_to_have_text("")
     expect(dashboard.locator(".today-card")).to_have_count(3)
     expect(dashboard.locator("[data-today-article-link]")).to_have_attribute("href", re.compile(r"^/journal/[a-z0-9-]+$"))
-    expect(dashboard.locator(".today-card a[href='/community/feed?kind=question']")).to_be_visible()
+    expect(dashboard.locator(".today-card a[href='/community/questions']")).to_be_visible()
     expect(dashboard.locator(".today-card a[href='/academy']")).to_be_visible()
     expect(dashboard.locator(".today-more a[href='/community/projects']")).to_be_visible()
     expect(dashboard.locator(".overview-stat-card")).to_have_count(4)

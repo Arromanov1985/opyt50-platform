@@ -248,6 +248,10 @@ COMMUNITY_DDL = (
         CHECK((parent_id IS NULL AND kind<>'comment') OR (parent_id IS NOT NULL AND kind='comment')),
         CHECK(parent_id IS NULL OR parent_id<>id)
     )""",
+    """CREATE TABLE IF NOT EXISTS community_question_thanks (
+        answer_id TEXT PRIMARY KEY REFERENCES community_feed_entries(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS community_group_memberships (
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         group_slug TEXT NOT NULL CHECK(group_slug IN ('engineering','management','sales','education','finance','technology','operations','career')),

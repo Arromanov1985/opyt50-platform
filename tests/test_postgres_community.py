@@ -137,6 +137,25 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
         assert visitor.get("/api/community/people/" + one["public_id"]).status_code == 404
         one = _publish(candidate, admin, one)
         two = _publish(other, admin, _profile(other, "Учебный специалист"))
+        question = _checked(candidate.post("/api/community/feed", headers=XHR, json={
+            "kind": "question", "title": "Как обучать коллег?", "body": "Нужен практический совет.",
+            "publish_consent": True, "client_key": str(uuid4()),
+        }))["entry"]
+        _checked(admin.patch("/api/admin/community/feed/"+question["id"], headers=XHR,
+                             json={"expected_version": question["version"], "decision": "approve"}))
+        answer = _checked(other.post("/api/community/feed", headers=XHR, json={
+            "kind": "comment", "parent_id": question["id"], "title": "", "body": "Начните с простых примеров.",
+            "publish_consent": True, "client_key": str(uuid4()),
+        }))["entry"]
+        _checked(admin.patch("/api/admin/community/feed/"+answer["id"], headers=XHR,
+                             json={"expected_version": answer["version"], "decision": "approve"}))
+        thank_url = "/api/community/questions/answers/"+answer["id"]+"/thanks"
+        other_headers = {**XHR, "X-Community-Actor": str(_checked(other.get("/api/me"))["user"]["id"])}
+        assert _checked(candidate.put(thank_url, headers=today_headers, json={}))["thanked"] is True
+        received = _checked(other.get("/api/community/questions/thanks", headers=other_headers))
+        assert [item["answer_id"] for item in received["entries"]] == [answer["id"]]
+        assert _checked(candidate.request("DELETE", thank_url, headers=today_headers, json={}))["thanked"] is False
+        assert _checked(other.get("/api/community/questions/thanks", headers=other_headers))["entries"] == []
         listing = _checked(visitor.get("/api/community/people", params={"q": "НАСТАВНИК", "city": "МОСКВА"}))
         assert listing["total"] >= 1
         assert all(person["city"] == "Москва" for person in listing["people"])

@@ -9,6 +9,8 @@
   const reasons = {spam:'Спам или навязчивые предложения', fraud:'Подозрение на мошенничество', harassment:'Оскорбления или давление', personal_data:'Публикация личных данных', other:'Другая проблема'};
   const mode = document.body.dataset.communityPage;
   const opportunityMode=['mentoring','projects'].includes(mode);
+  const questionMode=mode==='questions';
+  let questionEpoch=0, questionThanksRequest=0, questionThanksPage=1, questionRefresh=null;
   const groupSlug=mode==='feed'?new URLSearchParams(location.search).get('group')||'':'';
   const state = {user:null, profile:null, profileVisible:false, dirty:false, messageDirty:false, connections:[], connectionPage:1, connectionFilter:'', connectionListRequest:0, readThrough:null, selected:null, messageKey:null, messageBody:null, nextBefore:null, directoryPage:1, directoryRequest:0, threadSelectionRequest:0, threadRequest:0, messageLoadRequest:0, moderationPage:1, reportPage:1, busy:new WeakSet(), feedPage:1, feedMinePage:1, feedReviewPage:1, feedRequest:0, feedThreadRequest:0, feedReviewRequest:0, feedThreadId:null, feedThreadPage:1, feedCanPublish:false, feedDirty:false, feedCommentDirty:false, feedFollowingIds:new Set(), feedOwnPublicId:null, feedFollowsPage:1, feedAlertsPage:1, feedReportsPage:1, feedFollowsRequest:0, feedAlertsRequest:0, feedReportsRequest:0, feedSavedIds:new Set(), savedPage:1, savedRequest:0, discoveryPeoplePage:1, discoveryFeedPage:1, discoveryRequest:0, discoveryRevision:null, discoveryDirty:false, portfolioEntries:[], portfolioCanPublish:false, portfolioEdit:null, portfolioDirty:false, portfolioRequest:0, portfolioReviewRequest:0, portfolioReviewPage:1,reputationDirection:'incoming',reputationPage:1,reputationRequest:0,reputationDirty:false,reputationRestricted:false,portfolioRestricted:false,group:null,groupsRequest:0,groupsMine:false,authorEntries:[],authorTopics:{},authorRestricted:false,authorCanSubmit:false,authorDirty:false,authorEdit:null,authorPage:1,authorRequest:0,builderDirty:false};
   const content = $('#community-content');
@@ -500,11 +502,12 @@
   const opportunityFormats={online:'Онлайн',offline:'Личная встреча',hybrid:'Онлайн и лично'};
   const opportunityCommitments={one_off:'Разовая помощь / задача',regular:'Регулярное участие',flexible:'По договорённости'};
   const feedStates={pending:'На проверке',published:'Одобрено',rejected:'Не опубликовано',hidden:'Скрыто'};
-  function feedForm(comment=false) {
+  function feedForm(comment=false, answer=false) {
     const id=comment?'feed-comment-form':'feed-compose-form';
-    return '<form class="feed-form" id="'+id+'"><h2>'+(comment?'Добавить комментарий':'Поделиться опытом')+'</h2>'+
-      (comment?'':'<div class="field"><label for="feed-kind">Тема</label><select name="kind" id="feed-kind">'+options(feedCategories,'experience')+'</select></div><div class="field"><label for="feed-title">Заголовок</label><input name="title" id="feed-title" maxlength="140" required placeholder="О чём хотите рассказать?"></div>')+
-      '<div class="field"><label for="'+id+'-body">'+(comment?'Ваш ответ':'Текст публикации')+'</label><textarea name="body" id="'+id+'-body" rows="'+(comment?'4':'6')+'" maxlength="'+(comment?'1000':'2400')+'" required placeholder="Расскажите по делу, без контактов и ссылок"></textarea></div>'+
+    const question=questionMode&&!comment;
+    return '<form class="feed-form" id="'+id+'"><h2>'+(comment?(answer?'Поделиться ответом':'Добавить комментарий'):(question?'Задать свой вопрос':'Поделиться опытом'))+'</h2>'+
+      (comment?'':(question?'<input type="hidden" name="kind" value="question">':'<div class="field"><label for="feed-kind">Тема</label><select name="kind" id="feed-kind">'+options(feedCategories,'experience')+'</select></div>')+'<div class="field"><label for="feed-title">'+(question?'Коротко о вопросе':'Заголовок')+'</label><input name="title" id="feed-title" maxlength="140" required placeholder="'+(question?'Что вы хотите узнать?':'О чём хотите рассказать?')+'"></div>')+
+      '<div class="field"><label for="'+id+'-body">'+(comment?'Ваш ответ':question?'Расскажите подробнее':'Текст публикации')+'</label><textarea name="body" id="'+id+'-body" rows="'+(comment?'4':'6')+'" maxlength="'+(comment?'1000':'2400')+'" required placeholder="Расскажите по делу, без контактов и ссылок"></textarea></div>'+
       '<label class="feed-consent"><input name="publish_consent" type="checkbox" required> Согласен на показ этого текста другим участникам после проверки модератором. Не размещаю чужие персональные данные.</label>'+
       '<p class="help">Текст не появится в ленте до одобрения. Его можно скрыть в разделе «Мои публикации и комментарии».</p><button class="button primary" type="submit">Отправить на проверку</button></form>';
   }
@@ -521,13 +524,17 @@
     if(mine&&entry.status!=='hidden')actions='<button class="button secondary compact" type="button" data-action="withdraw-feed" data-id="'+id+'" data-version="'+Number(entry.version)+'">Скрыть</button>';
     if(admin&&entry.status==='pending')actions='<button class="button primary compact" type="button" data-action="approve-feed" data-id="'+id+'" data-version="'+Number(entry.version)+'">Одобрить</button> <button class="button secondary compact" type="button" data-action="reject-feed" data-id="'+id+'" data-version="'+Number(entry.version)+'">Отклонить</button>';
     if(admin&&entry.status==='published')actions='<button class="button secondary compact" type="button" data-action="hide-feed" data-id="'+id+'" data-version="'+Number(entry.version)+'">Скрыть</button>';
-    if(!mine&&!admin&&!comment)actions='<button class="button secondary" type="button" data-action="open-feed-thread" data-id="'+id+'">Читать обсуждение</button> '+savedButton(entry.id,state.feedSavedIds.has(entry.id));
+    if(!mine&&!admin&&!comment)actions='<button class="button secondary" type="button" data-action="open-feed-thread" data-id="'+id+'">'+(entry.kind==='question'?'Читать вопрос и ответы':'Читать обсуждение')+'</button> '+savedButton(entry.id,state.feedSavedIds.has(entry.id));
     if(!mine&&!admin&&entry.public_id!==state.feedOwnPublicId){
       if(!comment&&entry.public_id){
         if(entry.opportunity)actions='<button type="button" class="button primary" data-action="respond-opportunity" data-id="'+id+'" data-public-id="'+esc(entry.public_id)+'" data-kind="'+esc(entry.kind)+'" data-title="'+esc(entry.title)+'">Обсудить предложение</button> '+actions;
         actions+=' '+followButton(entry.public_id,state.feedFollowingIds.has(entry.public_id));
       }
       actions+=' <button class="text-button" type="button" data-action="report-feed" data-id="'+id+'">Пожаловаться</button>';
+    }
+    if(questionMode&&comment&&!mine&&!admin){
+      if(entry.can_thank)actions+=' <button type="button" class="button secondary question-thank" data-question-private data-action="question-thank" data-id="'+id+'" aria-pressed="'+Boolean(entry.private_thanks_at)+'">'+(entry.private_thanks_at?'Спасибо сказано · отменить':'Сказать спасибо')+'</button>';
+      else if(entry.private_thanks_at)actions+=' <p class="question-thanks-received" data-question-private>Автор вопроса поблагодарил вас за ответ.</p>';
     }
     return '<article class="panel feed-card" data-feed-id="'+id+'"><div class="feed-meta"><span class="tag">'+esc(feedKinds[entry.kind]||'Публикация')+'</span>'+(entry.group_slug?'<a class="tag group-tag" href="/community/feed?group='+encodeURIComponent(entry.group_slug)+'">'+esc(entry.group_name||'Тематическая группа')+'</a>':'')+((mine||admin)?statusBadge(entry.status,feedStates):'')+'<time>'+esc(date(entry.published_at||entry.created_at))+'</time></div>'+heading+(author?'<p class="feed-author">'+author+'</p>':'')+reviewContext+opportunityFacts(entry)+'<p class="multiline feed-body">'+esc(entry.body)+'</p>'+((mine||admin)&&entry.moderation_reason?'<p class="help">Причина: '+esc(entry.moderation_reason)+'</p>':'')+(actions?'<div class="actions">'+actions+'</div>':'')+'</article>';
   }
@@ -565,30 +572,88 @@
     const params=new URLSearchParams(new FormData($('#feed-filter')));
     params.set('page',String(state.feedPage));if(!params.get('kind'))params.delete('kind');
     if(state.group)params.set('group_slug',state.group.slug);
+    if(questionMode)params.set('kind','question');
     if(opportunityMode){params.set('kind',mode);for(const key of ['intent','meeting_format','commitment'])if(!params.get(key))params.delete(key);}
     const result=await api((opportunityMode?'/api/community/opportunities?':'/api/community/feed?')+params);
     if(request!==state.feedRequest)return;
     state.feedFollowingIds=new Set(result.following_public_ids||[]);
     state.feedSavedIds=new Set(result.saved_entry_ids||[]);
     state.feedOwnPublicId=result.own_public_id||null;
-    $('#feed-list').innerHTML=result.entries.length?result.entries.map(entry=>feedCard(entry)).join('')+pager(result.page,result.has_more,'feed-page'):empty(opportunityMode?'Пока нет подходящих предложений':'Пока нет публикаций',opportunityMode?'Измените условия поиска или создайте своё предложение.':'Попробуйте выбрать другую тему или поделитесь своим опытом.');
+    $('#feed-list').innerHTML=result.entries.length?result.entries.map(entry=>feedCard(entry)).join('')+pager(result.page,result.has_more,'feed-page'):empty(opportunityMode?'Пока нет подходящих предложений':questionMode?'Пока нет подходящих вопросов':'Пока нет публикаций',opportunityMode?'Измените условия поиска или создайте своё предложение.':questionMode?'Измените поиск или задайте первый вопрос.':'Попробуйте выбрать другую тему или поделитесь своим опытом.');
   }
   async function openFeedThread(id,page=1) {
     if(state.feedThreadId!==id&&state.feedCommentDirty){notice('Сначала отправьте или закройте текущий комментарий, чтобы не потерять текст.','error');return;}
     const request=++state.feedThreadRequest;
+    const epoch=questionEpoch, owner=state.user?.id;
     const result=await api('/api/community/feed/'+encodeURIComponent(id)+'/comments?page='+page);
     if(request!==state.feedThreadRequest)return;
+    if(questionMode&&(!await confirmQuestionSession(epoch,owner)||request!==state.feedThreadRequest))return;
     const section=$('#feed-discussion');
     if(state.feedThreadId!==id||section.hidden){
       state.feedThreadId=id;section.hidden=false;
       const canComment=Boolean(result.can_comment);
       const commentHint=result.post.group_slug&&state.feedCanPublish?'<p class="help">Для комментария вступите в группу. <a href="/community/groups">Открыть группы</a></p>':'<p class="help">Комментировать могут участники с опубликованным профессиональным профилем.</p>';
-      section.innerHTML='<div class="section-heading"><div><h2>Обсуждение</h2><p>'+esc(result.post.title)+'</p></div><button type="button" class="button secondary compact" data-action="close-feed-thread">Закрыть</button></div><div id="feed-comments"></div>'+(canComment?feedForm(true):commentHint);
+      const isQuestion=result.post.kind==='question';
+      section.innerHTML='<div class="section-heading"><div><h2>'+(isQuestion?'Вопрос и ответы':'Обсуждение')+'</h2><p>'+esc(result.post.title)+'</p></div><button type="button" class="button secondary compact" data-action="close-feed-thread">Закрыть</button></div>'+(isQuestion?'<div class="question-original"><p class="multiline">'+esc(result.post.body)+'</p></div><p class="help">Делитесь практическим опытом. Благодарность за ответ видят только автор вопроса и автор ответа.</p>':'')+'<div id="feed-comments"></div>'+(canComment?feedForm(true,isQuestion):commentHint);
       if(canComment)bindFeedForm($('#feed-comment-form'),true);
       section.scrollIntoView({block:'start'});
     }
     state.feedThreadPage=page;
-    $('#feed-comments').innerHTML=result.entries.length?result.entries.map(entry=>feedCard(entry,{comment:true})).join('')+pager(result.page,result.has_more,'feed-comment-page'):empty('Пока нет комментариев','Начните профессиональное обсуждение.');
+    $('#feed-comments').innerHTML=result.entries.length?result.entries.map(entry=>feedCard(entry,{comment:true})).join('')+pager(result.page,result.has_more,'feed-comment-page'):empty(result.post.kind==='question'?'Пока нет ответов':'Пока нет комментариев',result.post.kind==='question'?'Если вам есть что посоветовать, поделитесь опытом.':'Начните профессиональное обсуждение.');
+  }
+  function clearQuestionPrivate(message='Благодарности обновятся при возвращении.'){
+    ++questionEpoch;++questionThanksRequest;
+    document.querySelectorAll('[data-question-private]').forEach(node=>node.remove());
+    const root=$('#question-thanks-list');
+    if(root)root.textContent=message;
+  }
+  async function confirmQuestionSession(epoch,owner){
+    if(!questionMode)return true;
+    if(document.hidden||epoch!==questionEpoch||!owner||state.user?.id!==owner)return false;
+    let me;
+    try{me=(await api('/api/me')).user;}catch{
+      if(epoch===questionEpoch)clearQuestionPrivate('Не удалось подтвердить доступ. Обновите страницу.');
+      return false;
+    }
+    if(epoch!==questionEpoch||document.hidden)return false;
+    if(me?.id!==owner||me.role!==state.user?.role){
+      clearQuestionPrivate('Аккаунт изменился. Обновите страницу.');
+      notice('Аккаунт изменился. Обновите страницу перед продолжением.','error');
+      return false;
+    }
+    return true;
+  }
+  async function loadQuestionThanks(){
+    const root=$('#question-thanks-list');
+    if(!questionMode||!root||state.user?.role!=='candidate'||document.hidden)return;
+    const request=++questionThanksRequest,epoch=questionEpoch,owner=state.user.id;
+    try{
+      const result=await api('/api/community/questions/thanks?page='+questionThanksPage);
+      if(request!==questionThanksRequest||!root.isConnected||!await confirmQuestionSession(epoch,owner)||request!==questionThanksRequest)return;
+      if(!result.entries.length&&questionThanksPage>1){questionThanksPage=1;return loadQuestionThanks();}
+      root.innerHTML=result.entries.length?result.entries.map(item=>'<article class="question-thanks-item"><p class="help">Вас поблагодарили · '+esc(date(item.received_at))+'</p><h3>'+esc(item.question_title||'Вопрос')+'</h3><button type="button" class="button secondary" data-action="open-feed-thread" data-id="'+esc(item.question_id)+'">Открыть вопрос</button></article>').join('')+pager(result.page,result.has_more,'question-thanks-page'):'<p class="help">Здесь появятся личные благодарности за ваши ответы. Отвечайте, когда вам есть чем поделиться.</p>';
+    }catch(error){if(request===questionThanksRequest&&root.isConnected)root.textContent=error.message;}
+  }
+  async function changeQuestionThanks(button){
+    const owner=state.user?.id,epoch=questionEpoch,id=button.dataset.id,thread=state.feedThreadId,page=state.feedThreadPage;
+    const send=button.getAttribute('aria-pressed')!=='true';
+    const card=button.closest('article');
+    if(!questionMode||!card||!thread)return;
+    await busy(card,async()=>{
+      if(!await confirmQuestionSession(epoch,owner)||!button.isConnected)return;
+      await api('/api/community/questions/answers/'+encodeURIComponent(id)+'/thanks',{method:send?'PUT':'DELETE',body:{}});
+      if(!await confirmQuestionSession(epoch,owner)||state.feedThreadId!==thread)return;
+      notice(send?'Спасибо передано автору ответа.':'Благодарность отменена.');
+      await openFeedThread(thread,page);
+      const refreshed=[...document.querySelectorAll('button[data-action="question-thank"]')].find(node=>node.dataset.id===id);
+      refreshed?.focus({preventScroll:true});
+    });
+  }
+  function refreshQuestionPrivate(){
+    if(!questionMode||document.hidden||!state.user||questionRefresh)return;
+    const thread=state.feedThreadId, page=state.feedThreadPage;
+    questionRefresh=Promise.allSettled([loadQuestionThanks(),...(thread?[openFeedThread(thread,page)]:[])])
+      .finally(()=>{questionRefresh=null;});
   }
   function closeFeedThread(){
     const close=()=>{++state.feedThreadRequest;state.feedThreadId=null;state.feedCommentDirty=false;$('#feed-discussion').hidden=true;$('#feed-discussion').innerHTML='';};
@@ -701,7 +766,7 @@
   }
 
   async function renderFeed(){
-    if(!state.user){accountGate('Профессиональная лента');return;}
+    if(!state.user){accountGate(questionMode?'Спросите опытного':'Профессиональная лента');return;}
     if(state.user.role==='admin'){
       content.innerHTML='<div class="section-heading"><div><h1>Модерация профессиональной ленты</h1><p>Проверяйте публикации и комментарии до показа участникам.</p></div></div><form id="feed-review-filter" class="panel feed-form"><div class="field"><label for="feed-review-status">Статус</label><select id="feed-review-status">'+options(feedStates,'pending')+'</select></div><button type="submit" class="button secondary">Обновить</button></form><div id="feed-review-list" class="feed-list"></div><section class="section-divider"><div class="section-heading"><h2>Жалобы на публикации и комментарии</h2></div><form id="feed-reports-filter" class="panel feed-form"><div class="field"><label for="feed-reports-status">Статус жалобы</label><select id="feed-reports-status">'+options(feedReportStates,'new')+'</select></div><button type="submit" class="button secondary">Обновить жалобы</button></form><div id="feed-reports-list" class="feed-list"></div></section>';
       $('#feed-review-filter').addEventListener('submit',event=>{event.preventDefault();state.feedReviewPage=1;loadFeedReview().catch(error=>notice(error.message,'error'));});
@@ -720,20 +785,25 @@
     state.feedCanPublish=Boolean(mine?.can_publish);
     const canCompose=state.feedCanPublish&&(!state.group||state.group.joined);
     const groupIntro=state.group?'<section class="panel group-intro"><a href="/community/groups">← Все профессиональные группы</a><h2>'+esc(state.group.name)+'</h2><p>'+esc(state.group.description)+'</p><p class="help">'+(state.group.joined?'Вы вступили в группу.':'Вы можете читать обсуждения. Для публикаций и комментариев вступите в группу.')+' Обсуждения открыты зарегистрированным участникам, а не являются приватным чатом.</p><a class="button secondary" href="/community/groups">Управлять участием</a></section>':'';
-    content.innerHTML=groupIntro+'<div class="section-heading"><div><h1>'+(state.group?'Обсуждения группы':'Профессиональная лента')+'</h1><p>Делитесь опытом, задавайте вопросы, ищите партнёров и наставников.</p></div>'+(canCompose?'<a class="button primary" href="#feed-compose-section">Написать публикацию</a>':'')+'</div><div class="feed-layout"><div class="feed-primary"><section class="panel" id="feed-alerts"><div class="section-heading"><h2>Новые комментарии'+(state.group?' во всех темах':'')+'</h2><button type="button" class="button secondary compact" data-action="refresh-feed-alerts">Обновить</button></div><div id="feed-alerts-list" aria-live="polite"></div></section><form id="feed-filter" class="panel feed-filter" role="search"><div class="field"><label for="feed-search">Поиск</label><input id="feed-search" name="q" maxlength="100" type="search" placeholder="Тема или ключевое слово"></div><div class="field"><label for="feed-category">Направление</label><select name="kind" id="feed-category">'+options(feedCategories,'','Все темы')+'</select></div><div class="field"><label for="feed-following">Авторы</label><select name="following" id="feed-following"><option value="false">Все участники</option><option value="true">Мои подписки</option></select></div><button class="button primary" type="submit">Найти</button></form><div id="feed-list" class="feed-list" aria-live="polite"><p role="status">Загружаем публикации…</p></div><section id="feed-discussion" class="panel feed-discussion" hidden></section></div><aside class="feed-side"><section class="panel"><h2>Мои подписки</h2><p class="help">Список виден только вам.</p><div id="feed-follows-list"></div></section>'+(canCompose?'<section class="panel" id="feed-compose-section">'+feedForm()+'</section>':'<section class="panel"><h2>Участвуйте в обсуждениях</h2><p>Для публикации нужен одобренный профессиональный профиль'+(state.group?' и участие в группе':'')+'.</p>'+(state.user.role==='candidate'?(state.group&&!state.group.joined?'<a class="button primary" href="/community/groups">Вступить в группу</a>':'<a class="button primary" href="/community/profile">Мой профиль</a>'):'<p class="help">Работодатели могут читать ленту.</p>')+'</section>')+(mine?'<section class="panel"><h2>Мои публикации и комментарии</h2><p class="help">Одобренные тексты видны при действующем профессиональном профиле; скрытие публикации скрывает её обсуждение.</p><button type="button" class="button secondary compact" data-action="refresh-feed-mine">Обновить статусы</button><div id="feed-mine-list" class="feed-list"></div></section>':'')+'</aside></div>';
+    content.innerHTML=groupIntro+'<div class="section-heading"><div><h1>'+(state.group?'Обсуждения группы':questionMode?'Спросите опытного':'Профессиональная лента')+'</h1><p>'+(questionMode?'Задавайте практические вопросы и делитесь опытом. Вопросы и ответы проходят проверку перед публикацией.':'Делитесь опытом, задавайте вопросы, ищите партнёров и наставников.')+'</p></div>'+(canCompose?'<a class="button primary" href="#feed-compose-section">'+(questionMode?'Задать вопрос':'Написать публикацию')+'</a>':'')+'</div><div class="feed-layout"><div class="feed-primary"><section class="panel" id="feed-alerts"><div class="section-heading"><h2>'+(questionMode?'Новые ответы': 'Новые комментарии')+((state.group||questionMode)?' во всех темах':'')+'</h2><button type="button" class="button secondary compact" data-action="refresh-feed-alerts">Обновить</button></div><div id="feed-alerts-list" aria-live="polite"></div></section><form id="feed-filter" class="panel feed-filter" role="search"><div class="field"><label for="feed-search">Поиск</label><input id="feed-search" name="q" maxlength="100" type="search" placeholder="Тема или ключевое слово"></div>'+(questionMode?'<input type="hidden" name="kind" value="question">':'<div class="field"><label for="feed-category">Направление</label><select name="kind" id="feed-category">'+options(feedCategories,'','Все темы')+'</select></div>')+'<div class="field"><label for="feed-following">Авторы</label><select name="following" id="feed-following"><option value="false">Все участники</option><option value="true">Мои подписки</option></select></div><button class="button primary" type="submit">Найти</button></form><div id="feed-list" class="feed-list" aria-live="polite"><p role="status">Загружаем публикации…</p></div><section id="feed-discussion" class="panel feed-discussion" hidden></section></div><aside class="feed-side">'+(questionMode&&state.user.role==='candidate'?'<section class="panel question-thanks-panel"><div class="section-heading"><h2>Мне сказали спасибо</h2><button type="button" class="button secondary compact" data-action="refresh-question-thanks">Обновить</button></div><p class="help">Только для вас. Это благодарность, а не рейтинг.</p><div id="question-thanks-list" aria-live="polite"></div></section>':'')+'<section class="panel"><h2>Мои подписки</h2><p class="help">Список виден только вам.</p><div id="feed-follows-list"></div></section>'+(canCompose?'<section class="panel" id="feed-compose-section">'+feedForm()+'</section>':'<section class="panel"><h2>Участвуйте в обсуждениях</h2><p>Для публикации нужен одобренный профессиональный профиль'+(state.group?' и участие в группе':'')+'.</p>'+(state.user.role==='candidate'?(state.group&&!state.group.joined?'<a class="button primary" href="/community/groups">Вступить в группу</a>':'<a class="button primary" href="/community/profile">Мой профиль</a>'):'<p class="help">Работодатели могут читать ленту.</p>')+'</section>')+(mine?'<section class="panel"><h2>Мои публикации и комментарии</h2><p class="help">Одобренные тексты видны при действующем профессиональном профиле; скрытие публикации скрывает её обсуждение.</p><button type="button" class="button secondary compact" data-action="refresh-feed-mine">Обновить статусы</button><div id="feed-mine-list" class="feed-list"></div></section>':'')+'</aside></div>';
     $('#feed-filter').addEventListener('submit',event=>{event.preventDefault();state.feedPage=1;loadFeed().catch(error=>notice(error.message,'error'));});
     if(canCompose)bindFeedForm($('#feed-compose-form'));
     if(mine)drawFeedMine(mine);
     const params=new URLSearchParams(location.search);
     if(params.get('following')==='true')$('#feed-following').value='true';
     const requestedKind=params.get('kind');
-    if(Object.prototype.hasOwnProperty.call(feedCategories,requestedKind||''))$('#feed-category').value=requestedKind;
+    if(!questionMode&&Object.prototype.hasOwnProperty.call(feedCategories,requestedKind||''))$('#feed-category').value=requestedKind;
     // Failure in a secondary panel must never replace the composer.
     await Promise.all([
       loadFeed().catch(error=>notice(error.message,'error')),
       loadFeedFollows().catch(error=>{$('#feed-follows-list').textContent=error.message;}),
-      loadFeedAlerts().catch(error=>{$('#feed-alerts-list').textContent=error.message;})
+      loadFeedAlerts().catch(error=>{$('#feed-alerts-list').textContent=error.message;}),
+      ...(questionMode?[loadQuestionThanks()]:[])
     ]);
+    const questionId=params.get('question');
+    if(questionMode&&questionId&&/^[a-f0-9]{32}$/i.test(questionId)){
+      await openFeedThread(questionId).catch(error=>notice(error.message,'error'));
+    }
   }
 
 
@@ -1923,6 +1993,9 @@
       else if(action==='open-feed-thread')await openFeedThread(id);
       else if(action==='close-feed-thread')closeFeedThread();
       else if(action==='feed-comment-page')await openFeedThread(state.feedThreadId,Number(button.dataset.page));
+      else if(action==='question-thank')await changeQuestionThanks(button);
+      else if(action==='refresh-question-thanks'){questionThanksPage=1;await loadQuestionThanks();}
+      else if(action==='question-thanks-page'){questionThanksPage=Number(button.dataset.page);await loadQuestionThanks();}
       else if(action==='withdraw-feed')confirmAction('Скрыть текст?','Текст перестанет отображаться в ленте. Если это публикация, обсуждение также будет скрыто.','Скрыть',async()=>{
         await api('/api/community/feed/'+encodeURIComponent(id),{method:'DELETE',body:{expected_version:Number(button.dataset.version)}});
         notice('Текст скрыт.');
@@ -1978,7 +2051,7 @@
   async function renderMode() {
     try{
       if(mode==='directory')await renderDirectory();
-      else if(mode==='feed')await renderFeed();
+      else if(mode==='feed'||questionMode)await renderFeed();
       else if(mode==='groups')await renderGroups();
       else if(opportunityMode)await renderOpportunities();
       else if(mode==='discovery')await renderDiscovery();
@@ -2020,7 +2093,13 @@
       });
       window.addEventListener('focus',()=>verifyPersonSession());
     }
-    await renderMode();if(mode!=='feed')refreshFeedAlertBadge();
+    if(questionMode){
+      window.addEventListener('pagehide',()=>clearQuestionPrivate());
+      window.addEventListener('pageshow',event=>{if(event.persisted)refreshQuestionPrivate();});
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)clearQuestionPrivate();else refreshQuestionPrivate();});
+      window.addEventListener('focus',refreshQuestionPrivate);
+    }
+    await renderMode();if(mode!=='feed'&&!questionMode)refreshFeedAlertBadge();
   }
   document.addEventListener('DOMContentLoaded',boot);
 })();
