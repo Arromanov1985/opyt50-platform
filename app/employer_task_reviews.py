@@ -23,7 +23,12 @@ FORMAT = Literal["online", "offline", "hybrid"]
 COMMITMENT = Literal["one_off", "regular", "flexible"]
 REVIEW_FIELDS = ("task_id", "task_version", "version", "company_name", "status", "consent_at",
                  "updated_at", "reviewed_at", "reason")
-VISIBLE = """
+# One fixed, parameterized statement for every reader. Keep revision, consent,
+# account and privacy predicates shared between moderation and the catalogue.
+VISIBLE_CARD_QUERY = """
+SELECT t.id,t.title,t.skills,t.problem,t.expected_result,t.meeting_format,
+       t.commitment,t.city,t.terms,r.company_name,r.task_version,
+       r.version AS review_version,r.status,r.reviewed_at
 FROM community_employer_task_reviews r
 JOIN community_employer_tasks t ON t.id=r.task_id
 JOIN users u ON u.id=t.employer_id AND u.role='employer'
@@ -35,10 +40,23 @@ WHERE t.state='draft' AND t.version=r.task_version
   AND NOT EXISTS (SELECT 1 FROM privacy_rights_requests p
       WHERE p.user_id=t.employer_id AND p.kind IN ('deletion','stop_processing')
         AND p.status IN ('received','in_review','completed'))
+  AND (?='' OR t.id=?)
+  AND (?='' OR r.status=?)
+  AND (?=0 OR (
+      r.reviewed_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM community_connections c WHERE c.status='blocked' AND
+          ((c.sender_id=? AND c.recipient_id=t.employer_id) OR
+           (c.recipient_id=? AND c.sender_id=t.employer_id)))))
+  AND (?='' OR instr(unicode_fold(t.title),?)>0 OR instr(unicode_fold(t.skills),?)>0
+            OR instr(unicode_fold(t.problem),?)>0 OR instr(unicode_fold(t.expected_result),?)>0)
+  AND (?='' OR unicode_fold(t.city)=?)
+  AND (?='' OR t.meeting_format=?)
+  AND (?='' OR t.commitment=?)
+ORDER BY CASE WHEN ?=1 THEN r.reviewed_at END DESC,
+         CASE WHEN ?=1 THEN t.id END DESC,
+         r.updated_at,t.id
+LIMIT ? OFFSET ?
 """
-SELECT_CARD = """SELECT t.id,t.title,t.skills,t.problem,t.expected_result,t.meeting_format,
-                        t.commitment,t.city,t.terms,r.company_name,r.task_version,
-                        r.version AS review_version,r.status,r.reviewed_at"""
 CARD_FIELDS = ("id", *CONTENT_FIELDS, "company_name", "task_version", "review_version", "status", "reviewed_at")
 
 
@@ -83,8 +101,18 @@ def _expect(row, expected):
         raise HTTPException(409, "Решение уже изменилось. Обновите список")
 
 
+def _visible_cards(db, *, task_id="", status="", candidate_id=None, query="",
+                   place="", fmt="", term="", limit=1, offset=0):
+    candidate_mode = int(candidate_id is not None)
+    actor = int(candidate_id) if candidate_mode else 0
+    return db.execute(VISIBLE_CARD_QUERY, (
+        task_id, task_id, status, status, candidate_mode, actor, actor,
+        query, query, query, query, query, place, place, fmt, fmt, term, term,
+        candidate_mode, candidate_mode, limit, offset))
+
+
 def _current(db, task_id):
-    return db.execute(SELECT_CARD + VISIBLE + " AND t.id=?", (task_id,)).fetchone()
+    return _visible_cards(db, task_id=task_id).fetchone()
 
 
 def _card(row):
@@ -185,8 +213,8 @@ def install_task_review_routes(app, community_user, throttle, get_connection, al
     def queue(status: Literal["pending","approved"]="pending", page: int=Query(1,ge=1,le=10000),
               user: dict=Depends(community_user), db=Depends(get_connection)):
         allowed(user,"admin")
-        rows=db.execute(SELECT_CARD+VISIBLE+" AND r.status=? ORDER BY r.updated_at,t.id LIMIT ? OFFSET ?",
-                        (status,PAGE_SIZE+1,(page-1)*PAGE_SIZE)).fetchall()
+        rows=_visible_cards(db,status=status,limit=PAGE_SIZE+1,
+                            offset=(page-1)*PAGE_SIZE).fetchall()
         return _private({"tasks":[_card(row) for row in rows[:PAGE_SIZE]],
                          "page":page,"has_more":len(rows)>PAGE_SIZE})
 
@@ -234,17 +262,8 @@ def install_task_review_routes(app, community_user, throttle, get_connection, al
             raise HTTPException(403,"Для каталога нужен активный опубликованный профессиональный профиль")
         query,place=q.strip().casefold(),city.strip().casefold()
         fmt,term=meeting_format or "",commitment or ""
-        rows=db.execute(SELECT_CARD+VISIBLE+"""
-            AND r.status='approved' AND r.reviewed_at IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM community_connections c WHERE c.status='blocked' AND
-                ((c.sender_id=? AND c.recipient_id=t.employer_id) OR
-                 (c.recipient_id=? AND c.sender_id=t.employer_id)))
-            AND (?='' OR instr(unicode_fold(t.title),?)>0 OR instr(unicode_fold(t.skills),?)>0
-                      OR instr(unicode_fold(t.problem),?)>0 OR instr(unicode_fold(t.expected_result),?)>0)
-            AND (?='' OR unicode_fold(t.city)=?) AND (?='' OR t.meeting_format=?)
-            AND (?='' OR t.commitment=?)
-            ORDER BY r.reviewed_at DESC,t.id DESC LIMIT ? OFFSET ?""",
-            (user["id"],user["id"],query,query,query,query,query,place,place,fmt,fmt,term,term,
-             PAGE_SIZE+1,(page-1)*PAGE_SIZE)).fetchall()
+        rows=_visible_cards(db,status="approved",candidate_id=user["id"],query=query,
+                            place=place,fmt=fmt,term=term,limit=PAGE_SIZE+1,
+                            offset=(page-1)*PAGE_SIZE).fetchall()
         return _private({"tasks":[_card(row) for row in rows[:PAGE_SIZE]],
                          "page":page,"has_more":len(rows)>PAGE_SIZE})
