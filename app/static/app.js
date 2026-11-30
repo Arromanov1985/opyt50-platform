@@ -2177,7 +2177,6 @@ async function loadTodayPreferences(surface) {
       '<button type="button" class="btn btn-outline" data-today-clear>Очистить выбор</button></div>'+
       '<p class="today-interest-status" data-today-interest-status role="status" aria-live="polite"></p></form></details>';
     const form = container.querySelector('form');
-    const details = container.querySelector('details');
     const summary = container.querySelector('summary');
     const status = container.querySelector('[data-today-interest-status]');
     const updateSummary = () => {
@@ -2210,7 +2209,7 @@ async function loadTodayPreferences(surface) {
         if (!active() || ticket !== epoch) return;
         settings = response.settings;
         updateSummary();
-        paintTodayGoals(surface, settings.goals);
+        if (!document.hidden) paintTodayGoals(surface, settings.goals);
         status.textContent = settings.goals.length ? 'Интересы сохранены. Подборка обновлена.' : 'Настройки удалены. Показана общая подборка.';
       } catch(error) {
         if (!active() || ticket !== epoch) return;
@@ -2222,30 +2221,37 @@ async function loadTodayPreferences(surface) {
         status.textContent = error.message || 'Не удалось сохранить интересы. Ваш выбор остался в форме.';
       } finally {
         pending = false;
-        if (active() && form.isConnected) setBusy(false);
+        if (active() && form.isConnected) {
+          setBusy(false);
+          if (!document.hidden && container.hidden) void verifyOnReturn();
+        }
       }
     });
     // Returning to an old tab must not disclose its settings under a new account.
     // Unsubmitted checkboxes stay in the existing form when the identity is unchanged.
     const controller = new AbortController();
+    let returnTicket = 0;
     const verifyOnReturn = async () => {
       if (!active()) { controller.abort(); return; }
       if (document.hidden || pending || !settings) return;
+      const ticket = ++returnTicket;
       container.hidden = true;
-      const action = surface.querySelector('[data-today-personal-action]');
       paintTodayGoals(surface, []);
       try {
-        if (!await sameSession()) { neutral(sessionMessage); controller.abort(); return; }
+        const confirmed = await sameSession();
+        if (ticket !== returnTicket || document.hidden) return;
+        if (!confirmed) { neutral(sessionMessage); controller.abort(); return; }
         if (active() && settings) paintTodayGoals(surface, settings.goals);
       } catch {
-        neutral(sessionMessage); controller.abort();
+        if (ticket === returnTicket && !document.hidden) { neutral(sessionMessage); controller.abort(); }
       } finally {
-        if (active()) container.hidden = false;
+        if (active() && ticket === returnTicket && !document.hidden) container.hidden = false;
       }
     };
     document.addEventListener('visibilitychange',()=>{
       if (!active()) { controller.abort(); return; }
       if (document.hidden) {
+        ++returnTicket;
         container.hidden = true;
         paintTodayGoals(surface, []);
       } else void verifyOnReturn();
