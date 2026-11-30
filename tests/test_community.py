@@ -2506,3 +2506,48 @@ def test_admin_editorial_course_import_is_private_idempotent_and_program_gated(c
     hidden = mutate(admin,"POST",url,{**payload,"client_key":str(uuid4())}).json()["course"]
     assert hidden["state"] == "hidden" and hidden["draft"]["title"] == data["title"]
     assert visitor.get(public).status_code == 404
+
+
+def test_person_passport_opportunities_reuse_private_feed_visibility(community):
+    app, clients, ids = community
+    first, second, outsider, employer, admin, visitor = (clients[key] for key in
+        ("first", "second", "outsider", "employer", "admin", "visitor"))
+    profile = publish(clients, "first")
+    publish(clients, "second")
+    publish(clients, "outsider")
+    url = "/api/community/people/" + profile["public_id"] + "/opportunities"
+    offer = {"intent":"offer", "meeting_format":"online", "commitment":"regular"}
+    project = {"intent":"organize", "meeting_format":"hybrid", "commitment":"one_off"}
+    pending = submit_feed(first, kind="mentoring", opportunity=offer, title="Ожидает модерации")
+    mentor = moderate_feed(admin, submit_feed(first, kind="mentoring", opportunity=offer, title="Помогу освоить учёт"))
+    task = moderate_feed(admin, submit_feed(first, kind="projects", opportunity=project, title="Совместный аудит склада"))
+    moderate_feed(admin, submit_feed(first, kind="mentoring", title="Обычная публикация"))
+    other = moderate_feed(admin, submit_feed(outsider, kind="mentoring", opportunity=offer, title="Чужое предложение"))
+    assert visitor.get(url).status_code == 401
+    assert admin.get(url).status_code == 403
+    assert visitor.get("/people/" + profile["public_id"]).status_code == 200
+    assert mentor["title"] not in visitor.get("/people/" + profile["public_id"]).text
+    for client in (second, employer, first):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert "no-store" in response.headers["cache-control"]
+        data = response.json()
+        assert {row["id"] for row in data["entries"]} == {mentor["id"], task["id"]}
+        assert all(row["public_id"] == profile["public_id"] for row in data["entries"])
+        assert all("author_id" not in row and "user_id" not in row for row in data["entries"])
+        assert data["own_profile"] is (client is first)
+        assert not data["has_more"]
+    assert second.get(url, headers={"X-Community-Actor": str(ids["first"])}).status_code == 409
+    assert second.get(url + "?page=0").status_code == 422
+    assert second.get(url + "?page=2").json()["entries"] == []
+    assert visitor.post(url).status_code == 405
+    # A block hides the passport offers exactly as on the opportunity feed.
+    connection = connect(clients, profile["public_id"], sender="second")
+    assert mutate(second, "POST", "/api/community/connections/" + connection["id"] + "/block").status_code == 200
+    assert second.get(url).json()["entries"] == []
+    assert employer.get(url).json()["entries"]
+    assert mutate(first, "DELETE", "/api/community/feed/" + mentor["id"],
+                  {"expected_version": mentor["version"]}).status_code == 200
+    assert {row["id"] for row in employer.get(url).json()["entries"]} == {task["id"]}
+    assert mutate(first, "POST", "/api/account/privacy-requests", {"kind":"stop_processing"}).status_code == 201
+    assert employer.get(url).json()["entries"] == []

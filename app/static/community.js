@@ -215,6 +215,45 @@
     openDialog('Сообщить о проблеме', `<p class="help">Жалоба будет видна модератору. Другой участник не увидит, кто её отправил. Переписку можно дополнительно прекратить кнопкой блокировки.</p><form id="community-report-form" class="dialog-form"><div class="field"><label for="community-report-reason">Причина</label><select id="community-report-reason" name="reason">${options(reasons,'spam')}</select></div><div class="field"><label for="community-report-details">Что произошло</label><textarea id="community-report-details" name="details" rows="5" maxlength="1000" placeholder="Опишите проблему без лишних личных данных."></textarea></div><button class="button primary" type="submit">Отправить жалобу</button></form>`);
     $('#community-report-form').addEventListener('submit', event=>{event.preventDefault();const form=event.currentTarget;const data=Object.fromEntries(new FormData(form));busy(form,async()=>{await api('/api/community/reports',{method:'POST',body:{...target,...data}});dialogBusy=false;closeDialog();notice('Жалоба передана модератору. Спасибо, что помогаете сохранять безопасное общение.');});});
   }
+  let personOpportunitiesRequest = 0;
+  function personOpportunityCard(entry, own) {
+    const id = esc(entry.id);
+    const action = own
+      ? '<a class="button secondary" href="/community/'+(entry.kind==='mentoring'?'mentoring':'projects')+'">Мои предложения</a>'
+      : '<button type="button" class="button primary" data-action="respond-opportunity" data-id="'+id+'" data-public-id="'+esc(entry.public_id)+'" data-kind="'+esc(entry.kind)+'" data-title="'+esc(entry.title)+'">Обсудить предложение</button> <button type="button" class="text-button" data-action="report-feed" data-id="'+id+'">Пожаловаться</button>';
+    return '<article class="portfolio-public-card person-opportunity-card" data-person-opportunity-id="'+id+'"><h3>'+esc(entry.title)+'</h3>'+opportunityFacts(entry)+'<p class="multiline">'+esc(entry.body)+'</p><div class="actions">'+action+'</div></article>';
+  }
+  async function loadPersonOpportunities(page=1) {
+    const root = $('#person-opportunities-list');
+    if (!root || mode !== 'person') return;
+    const serial = ++personOpportunitiesRequest;
+    const actor = state.user?.id;
+    if (!actor) {
+      root.innerHTML='<p class="help">Предложения видны только вошедшим участникам и работодателям.</p><button type="button" class="button secondary" data-action="person-opportunities-login">Войти и посмотреть предложения</button>';
+      return;
+    }
+    if (!['candidate','employer'].includes(state.user.role)) {
+      root.innerHTML='<p class="help">Для просмотра предложений используйте аккаунт участника или работодателя.</p>';
+      return;
+    }
+    root.setAttribute('aria-busy','true');
+    root.innerHTML='<p class="help">Загружаем предложения…</p>';
+    try {
+      const result=await api('/api/community/people/'+encodeURIComponent(document.body.dataset.personId)+'/opportunities?page='+page);
+      if (serial!==personOpportunitiesRequest || state.user?.id!==actor || !root.isConnected) return;
+      if (!Array.isArray(result.entries)) throw new Error('Не удалось получить предложения.');
+      if (!result.entries.length && page>1) return loadPersonOpportunities(1);
+      const own=result.own_profile===true;
+      root.innerHTML='<div class="person-opportunities-toolbar"><p class="help">'+(result.entries.length?'Одобренные предложения · актуальность уточняйте у автора.':'Доступных предложений сейчас нет.')+'</p><button type="button" class="button secondary compact" data-action="person-opportunities-refresh" data-page="'+Number(result.page)+'">Обновить</button></div>'+
+        (result.entries.length?'<div class="portfolio-public-grid">'+result.entries.map(entry=>personOpportunityCard(entry,own)).join('')+'</div>'+pager(result.page,result.has_more,'person-opportunities-page'):'')+
+        (own?'<p class="help">Создавайте предложения в разделах <a href="/community/projects">Проекты</a> и <a href="/community/mentoring">Наставничество</a>. На паспорт попадают только одобренные записи.</p>':'');
+    } catch(error) {
+      if (serial!==personOpportunitiesRequest || state.user?.id!==actor || !root.isConnected) return;
+      root.innerHTML='<p class="notice error" role="alert">'+esc(error.message)+'</p><button class="button secondary" type="button" data-action="person-opportunities-refresh" data-page="1">Повторить загрузку</button>';
+    } finally {
+      if(serial===personOpportunitiesRequest && root.isConnected)root.setAttribute('aria-busy','false');
+    }
+  }
   async function renderPerson() {
     $('#request-connection').addEventListener('click',()=>requestConnection().catch(error=>notice(error.message,'error')));
     $('#report-person').addEventListener('click',()=>report({public_id:document.body.dataset.personId}));
@@ -223,6 +262,7 @@
     if(slot&&state.user&&['candidate','employer'].includes(state.user.role)){
       try{await refreshPersonFollow();}catch(error){notice(error.message,'error');}
     }
+    await loadPersonOpportunities();
   }
 
   function connectionCard(c) {
@@ -1799,6 +1839,8 @@
       else if(action==='refresh-portfolio-review')await loadPortfolioReview();
       else if(action==='portfolio-review-page'){state.portfolioReviewPage=Number(button.dataset.page);await loadPortfolioReview();}
       else if(['approve-portfolio','reject-portfolio','hide-portfolio'].includes(action))moderatePortfolio(button);
+      else if(action==='person-opportunities-login' && mode==='person')loginDialog(()=>loadPersonOpportunities());
+      else if(['person-opportunities-page','person-opportunities-refresh'].includes(action)&&mode==='person')await loadPersonOpportunities(Number(button.dataset.page)||1);
       else if(action==='respond-opportunity')await requestConnection({entryId:id,publicId:button.dataset.publicId,kind:button.dataset.kind,title:button.dataset.title});
       else if(action==='save-entry'||action==='remove-saved')await changeSaved(button);
       else if(action==='saved-page'){state.savedPage=Number(button.dataset.page);await loadSaved();}
@@ -1895,6 +1937,18 @@
     window.addEventListener('beforeunload',event=>{if(state.dirty||state.messageDirty||state.feedDirty||state.feedCommentDirty||state.discoveryDirty||state.portfolioDirty||state.reputationDirty||state.authorDirty||state.builderDirty){event.preventDefault();event.returnValue='';}});
     try{state.user=(await api('/api/me')).user;}catch(error){if(error.status!==401){notice(error.message,'error');if(!['directory','person'].includes(mode)){content.innerHTML='<section class="panel"><h1>Аккаунт временно недоступен</h1><p>Обновите страницу, когда соединение восстановится.</p><button class="button secondary" type="button" id="retry-account">Повторить</button></section>';$('#retry-account').addEventListener('click',()=>location.reload());return;}}}
     updateIdentity();await renderMode();if(mode!=='feed')refreshFeedAlertBadge();
+    if(mode==='person'){
+      // A shared public passport can remain in BFCache. Do not retain the
+      // authenticated offer cards there; restore via the protected endpoint.
+      window.addEventListener('pagehide',()=>{
+        ++personOpportunitiesRequest;
+        const root=$('#person-opportunities-list');
+        if(root){root.innerHTML='<p class="help">Обновите предложения после возврата.</p>';root.setAttribute('aria-busy','false');}
+      });
+      window.addEventListener('pageshow',event=>{
+        if(event.persisted)loadPersonOpportunities().catch(()=>{});
+      });
+    }
   }
   document.addEventListener('DOMContentLoaded',boot);
 })();

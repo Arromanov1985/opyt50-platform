@@ -422,6 +422,21 @@ def run_browser(browser, base, database):
         with admin.expect_response(lambda r: r.url.endswith("/api/admin/community/feed/" + offer_id) and r.request.method == "PATCH") as offer_approved:
             admin.locator('#feed-review-form [type="submit"]').click()
         assert checked(offer_approved.value)["entry"]["status"] == "published"
+        # Passport exposes the same moderated offers only to signed-in users.
+        visitor.goto(base + "/people/" + person_id, wait_until="networkidle")
+        expect(visitor.locator("#person-opportunities [data-action='person-opportunities-login']")).to_be_visible()
+        expect(visitor.locator("#person-opportunities [data-person-opportunity-id]")).to_have_count(0)
+        boris.goto(base + "/people/" + person_id, wait_until="networkidle")
+        passport_offer = boris.locator(f'#person-opportunities [data-person-opportunity-id="{offer_id}"]')
+        expect(passport_offer).to_contain_text("Обучение учёту на складе")
+        expect(passport_offer).to_contain_text("Онлайн")
+        passport_offer.locator('[data-action="respond-opportunity"]').click()
+        passport_request = boris.locator("#connection-request-form")
+        expect(passport_request.locator('[name="purpose"]')).to_have_value("mentoring")
+        expect(passport_request.locator('[name="purpose"]')).to_be_disabled()
+        assert "Обучение" in passport_request.locator('[name="note"]').input_value()
+        boris.keyboard.press("Escape")
+        capture(boris, "community-passport-opportunities-mobile.png")
         boris.goto(base + "/community/mentoring", wait_until="networkidle")
         offer_card = boris.locator(f'#feed-list [data-feed-id="{offer_id}"]')
         expect(offer_card).to_contain_text("Онлайн")
