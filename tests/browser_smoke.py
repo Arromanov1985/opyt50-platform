@@ -531,24 +531,31 @@ def run_browser(page, playwright):
     page.locator("#public-jobs .job-card").filter(has_text="Кладовщик").locator("[data-v02-action='details']").click()
     apply_button = page.locator("#job-dialog [data-v02-action='apply']")
     expect(apply_button).to_be_visible()
+    page.wait_for_load_state("networkidle")
     held_app_reads = []
+    read_count = 0
     def hold_app_reads(route):
-        if route.request.method == "GET":
-            held_app_reads.append(route)
-        else:
+        nonlocal read_count
+        if route.request.method != "GET":
             route.continue_()
+            return
+        read_count += 1
+        held_app_reads.append(route)
+        if read_count == 2:
+            # The second route callback is the barrier: request events may
+            # arrive before interception callbacks. Deliver the stale response
+            # only when the newer request is actually held.
+            stale = held_app_reads.pop(0)
+            stale.fulfill(status=200, content_type="application/json", body='{"applications":[]}')
     def is_app_read(request):
         return request.method == "GET" and request.url.endswith("/api/candidate/applications")
     page.route("**/api/candidate/applications", hold_app_reads)
     try:
         with page.expect_request(is_app_read):
             apply_button.click()
-        with page.expect_request(is_app_read):
-            page.evaluate("document.getElementById('jobs-filter').click()")
-        assert len(held_app_reads) == 2
-        stale = held_app_reads.pop(0)
         with page.expect_response(lambda response: is_app_read(response.request)):
-            stale.fulfill(status=200, content_type="application/json", body='{"applications":[]}')
+            page.evaluate("document.getElementById('jobs-filter').click()")
+        assert read_count == 2 and len(held_app_reads) == 1
         page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
         expect(apply_button).to_be_disabled()
         expect(page.locator("#job-dialog .job-application-receipt")).to_have_count(0)
