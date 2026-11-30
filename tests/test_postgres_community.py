@@ -137,6 +137,35 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
         assert visitor.get("/api/community/people/" + one["public_id"]).status_code == 404
         one = _publish(candidate, admin, one)
         two = _publish(other, admin, _profile(other, "Учебный специалист"))
+        # Simulate legacy CHECK constraints on an already-populated PostgreSQL database.
+        old_membership = _checked(candidate.put("/api/community/groups/engineering/membership", headers=XHR))["group"]
+        assert old_membership["joined"]
+        legacy_post = _checked(candidate.post("/api/community/feed", headers=XHR, json={
+            "kind":"experience", "title":"Практика производства", "body":"Сохранить существующий текст.",
+            "group_slug":"engineering", "publish_consent":True, "client_key":str(uuid4()),
+        }))["entry"]
+        with postgres_database(runtime_db) as db:
+            db.execute("""ALTER TABLE community_group_memberships
+                       DROP CONSTRAINT community_group_memberships_group_slug_check,
+                       ADD CONSTRAINT community_group_memberships_group_slug_check
+                       CHECK(group_slug IN ('engineering','management','sales','education','finance','technology','operations','career'))""")
+            db.execute("""ALTER TABLE community_group_posts
+                       DROP CONSTRAINT community_group_posts_group_slug_check,
+                       ADD CONSTRAINT community_group_posts_group_slug_check
+                       CHECK(group_slug IN ('engineering','management','sales','education','finance','technology','operations','career'))""")
+        init_release02("unused-pg-community")
+        init_release02("unused-pg-community")
+        assert _checked(candidate.put("/api/community/groups/travel/membership", headers=XHR))["group"]["joined"]
+        new_post = _checked(candidate.post("/api/community/feed", headers=XHR, json={
+            "kind":"question", "title":"Куда поехать?", "body":"Обсудим интересные места.",
+            "group_slug":"travel", "publish_consent":True, "client_key":str(uuid4()),
+        }))["entry"]
+        assert new_post["group_slug"] == "travel"
+        with postgres_database(runtime_db) as db:
+            assert db.execute("SELECT COUNT(*) FROM community_group_memberships").fetchone()[0] == 2
+            assert db.execute("SELECT group_slug FROM community_group_posts WHERE entry_id=?", (legacy_post["id"],)).fetchone()[0] == "engineering"
+            assert db.execute("SELECT group_slug FROM community_group_posts WHERE entry_id=?", (new_post["id"],)).fetchone()[0] == "travel"
+
         question = _checked(candidate.post("/api/community/feed", headers=XHR, json={
             "kind": "question", "title": "Как обучать коллег?", "body": "Нужен практический совет.",
             "publish_consent": True, "client_key": str(uuid4()),

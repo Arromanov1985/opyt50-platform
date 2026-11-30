@@ -16,6 +16,8 @@ from fastapi import Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
+from .community_group_schema import GROUP_MEMBERSHIPS_DDL, GROUP_POSTS_DDL, GROUP_POSTS_INDEX_DDL
+
 
 CONSENT_VERSION = "professional-profile-2026-11-19"
 PAGE_SIZE = 20
@@ -252,17 +254,9 @@ COMMUNITY_DDL = (
         answer_id TEXT PRIMARY KEY REFERENCES community_feed_entries(id) ON DELETE CASCADE,
         created_at TEXT NOT NULL
     )""",
-    """CREATE TABLE IF NOT EXISTS community_group_memberships (
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        group_slug TEXT NOT NULL CHECK(group_slug IN ('engineering','management','sales','education','finance','technology','operations','career')),
-        created_at TEXT NOT NULL,
-        PRIMARY KEY(user_id,group_slug)
-    )""",
-    """CREATE TABLE IF NOT EXISTS community_group_posts (
-        entry_id TEXT PRIMARY KEY REFERENCES community_feed_entries(id) ON DELETE CASCADE,
-        group_slug TEXT NOT NULL CHECK(group_slug IN ('engineering','management','sales','education','finance','technology','operations','career'))
-    )""",
-    "CREATE INDEX IF NOT EXISTS idx_community_group_posts_slug ON community_group_posts(group_slug,entry_id)",
+    GROUP_MEMBERSHIPS_DDL,
+    GROUP_POSTS_DDL,
+    GROUP_POSTS_INDEX_DDL,
     """CREATE TABLE IF NOT EXISTS community_employer_tasks (
         id TEXT PRIMARY KEY,
         employer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -2078,7 +2078,7 @@ const todayGoals = {
   learning:{label:'Учиться новому',action:'Освоить полезный навык',detail:'В Академии можно выбрать урок и заниматься в удобном темпе.',button:'<a class="btn btn-outline" href="/academy">К обучению</a>',prompts:['Чему вы хотели бы научиться в ближайший месяц?','Какой новый инструмент вы недавно освоили?']},
   mentoring:{label:'Передавать свой опыт',action:'Поделиться профессиональными знаниями',detail:'Познакомьтесь с возможностями наставничества и обмена опытом.',button:'<a class="btn btn-outline" href="/community/mentoring">К наставничеству</a>',prompts:['Какой совет вы хотели бы передать молодым коллегам?','Как вы помогаете новичку поверить в свои силы?']},
   communication:{label:'Общаться и знакомиться',action:'Продолжить профессиональное общение',detail:'Откройте свои связи, запросы и разговоры. Знакомства остаются добровольными.',button:'<a class="btn btn-outline" href="/community/connections">Мои связи</a>',prompts:['Что помогает вам находить общий язык с новыми людьми?','Какие темы вам интересно обсуждать с коллегами?']},
-  interests:{label:'Найти единомышленников',action:'Посмотреть группы по интересам',detail:'Выберите существующую тематическую группу, которая вам близка.',button:'<a class="btn btn-outline" href="/community/groups">К группам</a>',prompts:['Какие увлечения помогают вам развиваться?','О какой теме вам было бы интересно поговорить с единомышленниками?']}
+  interests:{label:'Найти единомышленников',action:'Выбрать клуб по интересам',detail:'Путешествия, сад, культура, технологии и другие темы. Найдите то, что вам близко.',button:'<a class="btn btn-outline" href="/community/groups?view=clubs">К клубам по интересам</a>',prompts:['Какие увлечения помогают вам развиваться?','О какой теме вам было бы интересно поговорить с единомышленниками?']}
 };
 const todayPreferencesUrl = '/api/community/today/preferences';
 function todayDefaultTopic(day) {
@@ -2114,7 +2114,7 @@ function todayDailyMarkup(now = new Date()) {
     '<a class="btn btn-outline" href="/academy">Открыть Академию</a></article>' +
     '</div><div class="today-more" aria-label="Другие возможности">' +
     '<a href="/community/projects">Совместные проекты</a><a href="/community/mentoring">Наставничество</a>' +
-    '<a href="/community/groups">Группы по интересам</a><a href="/community/recommendations">Моя подборка</a>' +
+    '<a href="/community/groups?view=clubs">Клубы по интересам</a><a href="/community/recommendations">Моя подборка</a>' +
     '</div></section>';
 }
 

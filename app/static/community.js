@@ -784,8 +784,10 @@
     if(state.user.role==='candidate')mine=await api('/api/community/feed/mine'+(state.group?'?group_slug='+encodeURIComponent(state.group.slug):''));
     state.feedCanPublish=Boolean(mine?.can_publish);
     const canCompose=state.feedCanPublish&&(!state.group||state.group.joined);
-    const groupIntro=state.group?'<section class="panel group-intro"><a href="/community/groups">← Все профессиональные группы</a><h2>'+esc(state.group.name)+'</h2><p>'+esc(state.group.description)+'</p><p class="help">'+(state.group.joined?'Вы вступили в группу.':'Вы можете читать обсуждения. Для публикаций и комментариев вступите в группу.')+' Обсуждения открыты зарегистрированным участникам, а не являются приватным чатом.</p><a class="button secondary" href="/community/groups">Управлять участием</a></section>':'';
-    content.innerHTML=groupIntro+'<div class="section-heading"><div><h1>'+(state.group?'Обсуждения группы':questionMode?'Спросите опытного':'Профессиональная лента')+'</h1><p>'+(questionMode?'Задавайте практические вопросы и делитесь опытом. Вопросы и ответы проходят проверку перед публикацией.':'Делитесь опытом, задавайте вопросы, ищите партнёров и наставников.')+'</p></div>'+(canCompose?'<a class="button primary" href="#feed-compose-section">'+(questionMode?'Задать вопрос':'Написать публикацию')+'</a>':'')+'</div><div class="feed-layout"><div class="feed-primary"><section class="panel" id="feed-alerts"><div class="section-heading"><h2>'+(questionMode?'Новые ответы': 'Новые комментарии')+((state.group||questionMode)?' во всех темах':'')+'</h2><button type="button" class="button secondary compact" data-action="refresh-feed-alerts">Обновить</button></div><div id="feed-alerts-list" aria-live="polite"></div></section><form id="feed-filter" class="panel feed-filter" role="search"><div class="field"><label for="feed-search">Поиск</label><input id="feed-search" name="q" maxlength="100" type="search" placeholder="Тема или ключевое слово"></div>'+(questionMode?'<input type="hidden" name="kind" value="question">':'<div class="field"><label for="feed-category">Направление</label><select name="kind" id="feed-category">'+options(feedCategories,'','Все темы')+'</select></div>')+'<div class="field"><label for="feed-following">Авторы</label><select name="following" id="feed-following"><option value="false">Все участники</option><option value="true">Мои подписки</option></select></div><button class="button primary" type="submit">Найти</button></form><div id="feed-list" class="feed-list" aria-live="polite"><p role="status">Загружаем публикации…</p></div><section id="feed-discussion" class="panel feed-discussion" hidden></section></div><aside class="feed-side">'+(questionMode&&state.user.role==='candidate'?'<section class="panel question-thanks-panel"><div class="section-heading"><h2>Мне сказали спасибо</h2><button type="button" class="button secondary compact" data-action="refresh-question-thanks">Обновить</button></div><p class="help">Только для вас. Это благодарность, а не рейтинг.</p><div id="question-thanks-list" aria-live="polite"></div></section>':'')+'<section class="panel"><h2>Мои подписки</h2><p class="help">Список виден только вам.</p><div id="feed-follows-list"></div></section>'+(canCompose?'<section class="panel" id="feed-compose-section">'+feedForm()+'</section>':'<section class="panel"><h2>Участвуйте в обсуждениях</h2><p>Для публикации нужен одобренный профессиональный профиль'+(state.group?' и участие в группе':'')+'.</p>'+(state.user.role==='candidate'?(state.group&&!state.group.joined?'<a class="button primary" href="/community/groups">Вступить в группу</a>':'<a class="button primary" href="/community/profile">Мой профиль</a>'):'<p class="help">Работодатели могут читать ленту.</p>')+'</section>')+(mine?'<section class="panel"><h2>Мои публикации и комментарии</h2><p class="help">Одобренные тексты видны при действующем профессиональном профиле; скрытие публикации скрывает её обсуждение.</p><button type="button" class="button secondary compact" data-action="refresh-feed-mine">Обновить статусы</button><div id="feed-mine-list" class="feed-list"></div></section>':'')+'</aside></div>';
+    const isClub=state.group?.category==='club';
+    const topic=clubTopic(state.group);
+    const groupIntro=state.group?'<section class="panel group-intro"><a href="/community/groups'+(isClub?'?view=clubs':'')+'">← Все группы и клубы</a><h2>'+esc(state.group.name)+'</h2><p>'+esc(state.group.description)+'</p><p class="help">'+(state.group.joined?'Вы вступили в группу.':'Вы можете читать обсуждения. Для публикаций и комментариев вступите в группу.')+' Обсуждения открыты зарегистрированным участникам, а не являются приватным чатом.</p><a class="button secondary" href="/community/groups'+(isClub?'?view=clubs':'')+'">Управлять участием</a>'+(topic?'<section class="club-topic" aria-labelledby="club-topic-title"><p class="eyebrow">Тема для разговора</p><h3 id="club-topic-title">'+esc(topic)+'</h3><p class="help">Редакционная идея для обсуждения. Это не публикация участника.</p>'+(canCompose?'<button type="button" class="button secondary" data-action="use-club-topic">Предложить этот вопрос</button>':'')+'</section>':'')+'</section>':'';
+    content.innerHTML=groupIntro+'<div class="section-heading"><div><h1>'+(state.group?(isClub?'Обсуждения клуба':'Обсуждения группы'):questionMode?'Спросите опытного':'Профессиональная лента')+'</h1><p>'+(questionMode?'Задавайте практические вопросы и делитесь опытом. Вопросы и ответы проходят проверку перед публикацией.':'Делитесь опытом, задавайте вопросы, ищите партнёров и наставников.')+'</p></div>'+(canCompose?'<a class="button primary" href="#feed-compose-section">'+(questionMode?'Задать вопрос':'Написать публикацию')+'</a>':'')+'</div><div class="feed-layout"><div class="feed-primary"><section class="panel" id="feed-alerts"><div class="section-heading"><h2>'+(questionMode?'Новые ответы': 'Новые комментарии')+((state.group||questionMode)?' во всех темах':'')+'</h2><button type="button" class="button secondary compact" data-action="refresh-feed-alerts">Обновить</button></div><div id="feed-alerts-list" aria-live="polite"></div></section><form id="feed-filter" class="panel feed-filter" role="search"><div class="field"><label for="feed-search">Поиск</label><input id="feed-search" name="q" maxlength="100" type="search" placeholder="Тема или ключевое слово"></div>'+(questionMode?'<input type="hidden" name="kind" value="question">':'<div class="field"><label for="feed-category">Направление</label><select name="kind" id="feed-category">'+options(feedCategories,'','Все темы')+'</select></div>')+'<div class="field"><label for="feed-following">Авторы</label><select name="following" id="feed-following"><option value="false">Все участники</option><option value="true">Мои подписки</option></select></div><button class="button primary" type="submit">Найти</button></form><div id="feed-list" class="feed-list" aria-live="polite"><p role="status">Загружаем публикации…</p></div><section id="feed-discussion" class="panel feed-discussion" hidden></section></div><aside class="feed-side">'+(questionMode&&state.user.role==='candidate'?'<section class="panel question-thanks-panel"><div class="section-heading"><h2>Мне сказали спасибо</h2><button type="button" class="button secondary compact" data-action="refresh-question-thanks">Обновить</button></div><p class="help">Только для вас. Это благодарность, а не рейтинг.</p><div id="question-thanks-list" aria-live="polite"></div></section>':'')+'<section class="panel"><h2>Мои подписки</h2><p class="help">Список виден только вам.</p><div id="feed-follows-list"></div></section>'+(canCompose?'<section class="panel" id="feed-compose-section">'+feedForm()+'</section>':'<section class="panel"><h2>Участвуйте в обсуждениях</h2><p>Для публикации нужен одобренный профессиональный профиль'+(state.group?' и участие в группе':'')+'.</p>'+(state.user.role==='candidate'?(state.group&&!state.group.joined?'<a class="button primary" href="/community/groups">Вступить в группу</a>':'<a class="button primary" href="/community/profile">Мой профиль</a>'):'<p class="help">Работодатели могут читать ленту.</p>')+'</section>')+(mine?'<section class="panel"><h2>Мои публикации и комментарии</h2><p class="help">Одобренные тексты видны при действующем профессиональном профиле; скрытие публикации скрывает её обсуждение.</p><button type="button" class="button secondary compact" data-action="refresh-feed-mine">Обновить статусы</button><div id="feed-mine-list" class="feed-list"></div></section>':'')+'</aside></div>';
     $('#feed-filter').addEventListener('submit',event=>{event.preventDefault();state.feedPage=1;loadFeed().catch(error=>notice(error.message,'error'));});
     if(canCompose)bindFeedForm($('#feed-compose-form'));
     if(mine)drawFeedMine(mine);
@@ -1987,6 +1989,19 @@
       else if(action==='discovery-people-page'){state.discoveryPeoplePage=Number(button.dataset.page);await loadDiscovery();}
       else if(action==='discovery-feed-page'){state.discoveryFeedPage=Number(button.dataset.page);await loadDiscovery();}
       else if(action==='clear-discovery')clearDiscovery();
+      else if(action==='use-club-topic'){
+        const form=$('#feed-compose-form'),topic=$('#club-topic-title')?.textContent;
+        if(!form||!topic||!state.group?.joined)return;
+        if(form.elements.title.value.trim()||form.elements.body.value.trim()){
+          notice('Ваш текст сохранён в форме. Сначала закончите текущую публикацию.','warning');
+        }else{
+          form.elements.kind.value='question';
+          form.elements.title.value=topic;
+          form.elements.title.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+        form.scrollIntoView({block:'start'});
+        form.elements.body.focus({preventScroll:true});
+      }
       else if(action==='feed-page'){state.feedPage=Number(button.dataset.page);await loadFeed();}
       else if(action==='feed-mine-page'){state.feedMinePage=Number(button.dataset.page);await loadFeedMine();}
       else if(action==='refresh-feed-mine'){state.feedMinePage=1;await loadFeedMine();}
@@ -2019,25 +2034,71 @@
       else if(action==='retry-community')await renderMode();
     }catch(error){notice(error.message,'error');}
   }
-  function groupCard(group,canJoin,canRead){
-    const id=esc(group.slug);
-    return '<article class="panel group-card" data-group-slug="'+id+'"><div class="status-line">'+(group.joined?'<span class="status-badge published">Вы участник</span>':'<span class="tag">Открытая группа</span>')+'</div><h2>'+esc(group.name)+'</h2><p>'+esc(group.description)+'</p><div class="actions">'+(canRead?'<a class="button primary" href="/community/feed?group='+encodeURIComponent(group.slug)+'">Открыть обсуждения</a>':'')+((canJoin||group.joined)?'<button type="button" class="button secondary" data-action="'+(group.joined?'leave-group':'join-group')+'" data-id="'+id+'">'+(group.joined?'Выйти':'Вступить')+'</button>':'')+'</div></article>';
+  function clubTopic(group,now=new Date()){
+    const topics=group?.conversation_starters;
+    if(group?.category!=='club'||!Array.isArray(topics)||!topics.length)return '';
+    const day=Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000);
+    return topics[((day%topics.length)+topics.length)%topics.length]||'';
   }
+  function groupCard(group,canJoin,canRead){
+    const id=esc(group.slug),club=group.category==='club';
+    return '<article class="panel group-card" data-group-slug="'+id+'" data-group-category="'+(club?'club':'professional')+'"><div class="status-line"><span class="tag">'+(club?'Клуб по интересам':'Профессиональная группа')+'</span>'+(group.joined?'<span class="status-badge published">Вы участник</span>':'')+'</div><h2>'+esc(group.name)+'</h2><p>'+esc(group.description)+'</p><div class="actions">'+(canRead?'<a class="button primary" href="/community/feed?group='+encodeURIComponent(group.slug)+'">Открыть обсуждения</a>':'')+((canJoin||group.joined)?'<button type="button" class="button secondary" data-action="'+(group.joined?'leave-group':'join-group')+'" data-id="'+id+'">'+(group.joined?'Выйти':'Вступить')+'</button>':'')+'</div></article>';
+  }
+  let groupView='all';
   async function loadGroups(){
-    const request=++state.groupsRequest;
-    const result=await api('/api/community/groups');
+    const request=++state.groupsRequest,owner=state.user?.id;
+    let result,current;
+    try{
+      result=await api('/api/community/groups');
+      if(request!==state.groupsRequest)return;
+      // Confirm the account before displaying private membership status.
+      current=(await api('/api/me')).user;
+    }catch(error){
+      if(request!==state.groupsRequest)return;
+      $('#groups-list').textContent='Не удалось подтвердить доступ. Обновите список.';
+      $('#groups-summary').textContent='';
+      throw error;
+    }
     if(request!==state.groupsRequest)return;
-    const groups=result.groups.filter(group=>!state.groupsMine||group.joined);
-    $('#groups-list').innerHTML=groups.length?groups.map(group=>groupCard(group,result.can_join,result.can_read)).join(''):empty('Пока нет ваших групп',result.can_join?'Вступите в интересующие вас профессиональные сообщества.':'Доступных членств нет.');
-    $('#groups-summary').textContent='Ваши группы: '+result.groups.filter(group=>group.joined).length;
+    if(current?.id!==owner||current.role!==state.user?.role){
+      $('#groups-list').textContent='Аккаунт изменился. Обновите страницу.';
+      $('#groups-summary').textContent='';
+      return;
+    }
+    if(document.hidden)return;
+    const groups=result.groups.filter(group=>groupView==='all'||
+      (groupView==='mine'?group.joined:groupView==='clubs'?group.category==='club':group.category==='professional'));
+    const mine=result.groups.filter(group=>group.joined).length;
+    $('#groups-list').innerHTML=groups.length?groups.map(group=>groupCard(group,result.can_join,result.can_read)).join(''):
+      empty(groupView==='mine'?'Вы пока не вступили в группы или клубы':'Нет доступных групп в этой категории',
+        result.can_join?'Выберите другое направление или посмотрите все группы.':'Доступных членств нет.');
+    $('#groups-summary').textContent='Ваши группы и клубы: '+mine;
   }
   async function renderGroups(){
-    if(!state.user)return accountGate('Профессиональные группы');
-    if(state.user.role==='admin'){content.innerHTML=empty('Модерация тематических групп','Все публикации и комментарии проверяются в общей очереди ленты.','<a class="button primary" href="/community/feed">Модерация ленты</a>');return;}
-    content.innerHTML='<div class="section-heading"><div><h1>Профессиональные группы</h1><p>Выберите отрасли и направления, в которых хотите обмениваться опытом с коллегами.</p></div><a href="/community/feed" class="button secondary">Общая лента</a></div><section class="panel group-intro"><h2>Общение по профессиональным интересам</h2><p>Группы открыты для чтения зарегистрированным участникам. Вступление позволяет писать публикации и комментарии после одобрения вашего профиля. Все тексты проходят модерацию. Список ваших групп виден только вам.</p><p class="help">Выход из группы не удаляет ранее опубликованные тексты. Их можно скрыть отдельно в разделе «Мои публикации и комментарии».</p><div class="connections-toolbar"><label for="groups-filter">Показать<select id="groups-filter"><option value="all">Все группы</option><option value="mine">Мои группы</option></select></label><span id="groups-summary" class="help" role="status"></span><button type="button" class="button secondary" data-action="refresh-groups">Обновить</button></div></section><div id="groups-list" class="group-grid" aria-live="polite"></div>';
-    $('#groups-filter').value=state.groupsMine?'mine':'all';
-    $('#groups-filter').addEventListener('change',event=>{state.groupsMine=event.target.value==='mine';loadGroups().catch(error=>notice(error.message,'error'));});
+    if(!state.user)return accountGate('Группы и клубы по интересам');
+    if(state.user.role==='admin'){content.innerHTML=empty('Модерация групп и клубов','Все публикации и комментарии проверяются в общей очереди ленты.','<a class="button primary" href="/community/feed">Модерация ленты</a>');return;}
+    const requested=new URLSearchParams(location.search).get('view');
+    groupView=['all','professional','clubs','mine'].includes(requested)?requested:'all';
+    content.innerHTML='<div class="section-heading"><div><h1>Группы и клубы по интересам</h1><p>Общайтесь с коллегами и единомышленниками: о работе, увлечениях и повседневной жизни.</p></div><a href="/community/feed" class="button secondary">Общая лента</a></div><section class="panel group-intro"><h2>Выберите то, что вам близко</h2><p>Группы и клубы открыты для чтения зарегистрированным участникам. Вступление позволяет писать публикации и комментарии после одобрения вашего профиля. Все тексты проходят модерацию. Список ваших групп и клубов виден только вам.</p><p class="help">Выход не удаляет ранее опубликованные тексты. Их можно скрыть отдельно в разделе «Мои публикации и комментарии».</p><div class="connections-toolbar"><label for="groups-filter">Показать<select id="groups-filter"><option value="all">Все группы и клубы</option><option value="clubs">Клубы по интересам</option><option value="professional">Профессиональные группы</option><option value="mine">Мои группы и клубы</option></select></label><span id="groups-summary" class="help" role="status"></span><button type="button" class="button secondary" data-action="refresh-groups">Обновить</button></div></section><div id="groups-list" class="group-grid" aria-live="polite"></div>';
+    $('#groups-filter').value=groupView;
+    $('#groups-filter').addEventListener('change',event=>{groupView=event.target.value;loadGroups().catch(error=>notice(error.message,'error'));});
     await loadGroups();
+  }
+  let groupsRefresh=null;
+  function suspendGroups(){
+    if(mode!=='groups'||!$('#groups-list'))return;
+    ++state.groupsRequest;
+    groupsRefresh=null;
+    $('#groups-list').textContent='Проверим доступ при возвращении.';
+    $('#groups-summary').textContent='';
+  }
+  function refreshGroupsOnReturn(){
+    if(mode!=='groups'||document.hidden||!$('#groups-list')||groupsRefresh)return;
+    suspendGroups();
+    const task=loadGroups().catch(error=>notice(error.message,'error')).finally(()=>{
+      if(groupsRefresh===task)groupsRefresh=null;
+    });
+    groupsRefresh=task;
   }
   async function changeGroup(button){
     const join=button.dataset.action==='join-group',id=button.dataset.id;
@@ -2045,6 +2106,9 @@
       await api('/api/community/groups/'+encodeURIComponent(id)+'/membership',{method:join?'PUT':'DELETE',body:{}});
       notice(join?'Вы вступили в группу.':'Вы вышли из группы. Ранее опубликованные тексты сохранены.');
       await loadGroups();
+      const card=[...document.querySelectorAll('#groups-list [data-group-slug]')].find(node=>node.dataset.groupSlug===id);
+      const next=card?.querySelector('[data-action="join-group"],[data-action="leave-group"]');
+      if(!document.hidden)(next||$('#groups-filter'))?.focus({preventScroll:true});
     });
   }
 
@@ -2092,6 +2156,12 @@
         else verifyPersonSession();
       });
       window.addEventListener('focus',()=>verifyPersonSession());
+    }
+    if(mode==='groups'){
+      window.addEventListener('pagehide',suspendGroups);
+      window.addEventListener('pageshow',event=>{if(event.persisted)refreshGroupsOnReturn();});
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendGroups();else refreshGroupsOnReturn();});
+      window.addEventListener('focus',refreshGroupsOnReturn);
     }
     if(questionMode){
       window.addEventListener('pagehide',()=>clearQuestionPrivate());

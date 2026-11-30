@@ -380,6 +380,45 @@ def run_browser(browser, base, database):
                                     data={"expected_version": group_entry["version"]}))
         assert checked(boris.request.get(base + "/api/community/feed?group_slug=engineering"))["entries"] == []
 
+        # Interest clubs reuse the same membership and moderation workflow.
+        anna.bring_to_front()
+        anna.set_viewport_size({"width":390,"height":844})
+        anna.goto(base+"/community/groups?view=clubs",wait_until="networkidle")
+        expect(anna.locator("#groups-filter")).to_have_value("clubs")
+        expect(anna.locator("#groups-list [data-group-category='club']")).to_have_count(7)
+        expect(anna.locator("#groups-list [data-group-category='professional']")).to_have_count(0)
+        travel = anna.locator('[data-group-slug="travel"]')
+        expect(travel).to_contain_text("Путешествия и прогулки")
+        travel.locator('[data-action="join-group"]').click()
+        expect(travel).to_contain_text("Вы участник")
+        anna.locator("#groups-filter").select_option("mine")
+        expect(travel).to_be_visible()
+        travel.locator('a[href*="group=travel"]').click()
+        expect(anna.locator("h1")).to_have_text("Обсуждения клуба")
+        expect(anna.locator("#club-topic-title")).to_be_visible()
+        club_topic = anna.locator("#club-topic-title").inner_text()
+        club_form = anna.locator("#feed-compose-form")
+        club_form.locator('[name="body"]').fill("Не терять уже введённый текст.")
+        anna.locator('[data-action="use-club-topic"]').click()
+        expect(club_form.locator('[name="body"]')).to_have_value("Не терять уже введённый текст.")
+        expect(club_form.locator('[name="title"]')).to_have_value("")
+        club_form.locator('[name="body"]').fill("")
+        anna.locator('[data-action="use-club-topic"]').click()
+        expect(club_form.locator('[name="kind"]')).to_have_value("question")
+        expect(club_form.locator('[name="title"]')).to_have_value(club_topic)
+        club_form.locator('[name="body"]').fill("Расскажите о своём опыте.")
+        club_form.locator('[name="publish_consent"]').check()
+        with anna.expect_response(lambda r:r.url.endswith("/api/community/feed") and r.request.method=="POST") as club_sent:
+            club_form.locator('[type="submit"]').click()
+        club_entry=checked(club_sent.value)["entry"]
+        assert club_entry["status"]=="pending" and club_entry["group_slug"]=="travel"
+        assert checked(boris.request.get(base+"/api/community/feed?group_slug=travel"))["entries"]==[]
+        approved_club=checked(admin.request.patch(base+"/api/admin/community/feed/"+club_entry["id"],headers=HEADERS,
+                  data={"expected_version":club_entry["version"],"decision":"approve"}))["entry"]
+        assert checked(boris.request.get(base+"/api/community/feed?group_slug=travel"))["entries"][0]["id"]==club_entry["id"]
+        checked(anna.request.delete(base+"/api/community/feed/"+club_entry["id"],headers=HEADERS,
+                  data={"expected_version":approved_club["version"]}))
+        checked(anna.request.delete(base+"/api/community/groups/travel/membership",headers=HEADERS))
         # Professional feed: an explicit, moderated submission and discussion.
         anna.set_viewport_size({"width": 390, "height": 844})
         anna.goto(base + "/community/feed", wait_until="networkidle")
