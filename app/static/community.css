@@ -180,3 +180,11 @@
 
 /* Course management: status overview and full-collection search. */
 .studio-overview{margin-bottom:18px}.studio-overview h2{margin-top:0}.studio-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 18px}.studio-metric{display:grid;gap:5px;text-align:left;padding:14px;min-width:0;min-height:70px;border:1px solid #b8cec0;border-radius:10px;background:white;color:inherit;font:inherit;cursor:pointer;overflow-wrap:anywhere}.studio-metric strong{font-size:1.5rem;line-height:1.15}.studio-metric[aria-pressed="true"]{background:#e8f4eb;border:2px solid #187c51;padding:13px}.studio-metric:focus-visible{outline:3px solid #c88735;outline-offset:2px}.studio-filter{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;align-items:end}.studio-filter .studio-field{margin:0}.studio-filter .actions{grid-column:1/-1;margin:0;display:flex;flex-wrap:wrap;gap:10px}.studio-filter .button{min-height:46px}#studio-match-count{margin-bottom:0}@media(max-width:600px){.studio-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.studio-filter{grid-template-columns:1fr}.studio-filter .actions .button{flex:1}}
+
+/* Passport: authenticated opportunities keep the existing profile grid. */
+.person-opportunities-toolbar{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:14px}
+.person-opportunities-toolbar p{margin:0;flex:1;min-width:160px}
+.person-opportunity-card{min-width:0;overflow-wrap:anywhere}
+.person-opportunity-card .actions{flex-wrap:wrap}
+.person-opportunity-card .opportunity-facts{margin:8px 0 12px}
+@media(max-width:480px){.person-opportunities-toolbar{align-items:stretch;flex-direction:column}.person-opportunity-card .actions .button{width:100%}.person-opportunities-toolbar p{min-width:0}}

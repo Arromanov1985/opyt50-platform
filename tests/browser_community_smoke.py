@@ -123,6 +123,7 @@ def run_browser(browser, base, database):
         expect(login_probe.locator("#community-connections-list")).to_be_visible()
         with sqlite3.connect(database) as db:
             initial_notices = db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0]
+        session_security_notices = 0
 
         # Existing resumes must never automatically become discoverable people.
         assert checked(visitor.request.get(base + "/api/community/people"))["total"] == 0
@@ -422,6 +423,76 @@ def run_browser(browser, base, database):
         with admin.expect_response(lambda r: r.url.endswith("/api/admin/community/feed/" + offer_id) and r.request.method == "PATCH") as offer_approved:
             admin.locator('#feed-review-form [type="submit"]').click()
         assert checked(offer_approved.value)["entry"]["status"] == "published"
+        # Passport exposes the same moderated offers only to signed-in users.
+        visitor.goto(base + "/people/" + person_id, wait_until="networkidle")
+        expect(visitor.locator("#person-opportunities [data-action='person-opportunities-login']")).to_be_visible()
+        expect(visitor.locator("#person-opportunities [data-person-opportunity-id]")).to_have_count(0)
+        boris.goto(base + "/people/" + person_id, wait_until="networkidle")
+        passport_offer = boris.locator(f'#person-opportunities [data-person-opportunity-id="{offer_id}"]')
+        expect(passport_offer).to_contain_text("Обучение учёту на складе")
+        expect(passport_offer).to_contain_text("Онлайн")
+        passport_offer.locator('[data-action="respond-opportunity"]').click()
+        passport_request = boris.locator("#connection-request-form")
+        expect(passport_request.locator('[name="purpose"]')).to_have_value("mentoring")
+        expect(passport_request.locator('[name="purpose"]')).to_be_disabled()
+        assert "Обучение" in passport_request.locator('[name="note"]').input_value()
+        boris.keyboard.press("Escape")
+        capture(boris, "community-passport-opportunities-mobile.png")
+        # A separate tab can change the shared browser session while the
+        # passport remains open. A focus event must revalidate before reuse.
+        with sqlite3.connect(database) as db:
+            before_session_notices = db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0]
+            assert before_session_notices == initial_notices
+            before_device_notices = db.execute(
+                "SELECT COUNT(*) FROM email_outbox WHERE event='new_device_login'"
+            ).fetchone()[0]
+        session_probe = page_for("buhgalter@demo.example")
+        session_probe.goto(base + "/people/" + person_id, wait_until="networkidle")
+        session_offer = session_probe.locator(f'#person-opportunities [data-person-opportunity-id="{offer_id}"]')
+        expect(session_offer).to_be_visible()
+        session_offer.locator('[data-action="respond-opportunity"]').click()
+        expect(session_probe.locator('#connection-request-form')).to_be_visible()
+        assert "Обучение" in session_probe.locator('#connection-note').input_value()
+        # A pagehide must clear private text synchronously, before any
+        # revalidation or new network response can arrive.
+        session_probe.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}))")
+        expect(session_probe.locator('#community-dialog')).to_be_hidden()
+        expect(session_probe.locator('#connection-note')).to_have_count(0)
+        expect(session_probe.locator('#community-dialog-content')).to_be_empty()
+        expect(session_offer).to_have_count(0)
+        other_tab = session_probe.context.new_page()
+        checked(other_tab.request.post(base + "/api/logout", headers=HEADERS, data={}))
+        session_probe.bring_to_front()
+        session_probe.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(session_probe.locator("#person-opportunities [data-action='person-opportunities-login']")).to_be_visible()
+        expect(session_offer).to_have_count(0)
+        checked(other_tab.request.post(base + "/api/login", headers=HEADERS,
+                data={"email":"company@demo.example","password":PASSWORD}))
+        session_probe.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))")
+        expect(session_offer).to_be_visible()
+        expect(session_offer.locator('[data-action="respond-opportunity"]')).to_be_visible()
+        session_offer.locator('[data-action="respond-opportunity"]').click()
+        expect(session_probe.locator('#connection-request-form')).to_be_visible()
+        session_probe.route("**/api/me",lambda route: route.fulfill(
+            status=503,content_type="application/json",body='{"detail":"test unavailable"}'))
+        session_probe.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(session_probe.locator("#person-opportunities [role='alert']")).to_contain_text("Предложения скрыты")
+        expect(session_offer).to_have_count(0)
+        expect(session_probe.locator('#community-dialog')).to_be_hidden()
+        expect(session_probe.locator('#community-dialog-content')).to_be_empty()
+        session_probe.unroute("**/api/me")
+        session_probe.locator("#person-opportunities [data-action='person-opportunities-refresh']").click()
+        expect(session_offer).to_be_visible()
+        other_tab.close()
+        session_probe.close()
+        with sqlite3.connect(database) as db:
+            after_device_notices = db.execute(
+                "SELECT COUNT(*) FROM email_outbox WHERE event='new_device_login'"
+            ).fetchone()[0]
+            session_security_notices = after_device_notices - before_device_notices
+            assert session_security_notices == 2, "Two new account/device logins must enqueue security alerts"
+            assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == before_session_notices + session_security_notices
+        boris.bring_to_front()
         boris.goto(base + "/community/mentoring", wait_until="networkidle")
         offer_card = boris.locator(f'#feed-list [data-feed-id="{offer_id}"]')
         expect(offer_card).to_contain_text("Онлайн")
@@ -1140,7 +1211,7 @@ def run_browser(browser, base, database):
             data={"expected_version": published["version"], "publish_consent": True},
         ).status == 409, "A stale tab must not republish after withdrawal"
         with sqlite3.connect(database) as db:
-            assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == initial_notices
+            assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == initial_notices + session_security_notices
         # A stored published status is not permission to share an inaccessible profile.
         outsider.goto(base + "/community/profile", wait_until="networkidle")
         expect(outsider.locator('[data-action="share-profile"]')).to_be_visible()
