@@ -215,7 +215,52 @@
     openDialog('Сообщить о проблеме', `<p class="help">Жалоба будет видна модератору. Другой участник не увидит, кто её отправил. Переписку можно дополнительно прекратить кнопкой блокировки.</p><form id="community-report-form" class="dialog-form"><div class="field"><label for="community-report-reason">Причина</label><select id="community-report-reason" name="reason">${options(reasons,'spam')}</select></div><div class="field"><label for="community-report-details">Что произошло</label><textarea id="community-report-details" name="details" rows="5" maxlength="1000" placeholder="Опишите проблему без лишних личных данных."></textarea></div><button class="button primary" type="submit">Отправить жалобу</button></form>`);
     $('#community-report-form').addEventListener('submit', event=>{event.preventDefault();const form=event.currentTarget;const data=Object.fromEntries(new FormData(form));busy(form,async()=>{await api('/api/community/reports',{method:'POST',body:{...target,...data}});dialogBusy=false;closeDialog();notice('Жалоба передана модератору. Спасибо, что помогаете сохранять безопасное общение.');});});
   }
-  let personOpportunitiesRequest = 0;
+  let personOpportunitiesRequest = 0, personSessionRevision = 0, personSessionCheck = null;
+  function clearPersonOpportunities(message='Обновляем предложения…') {
+    ++personOpportunitiesRequest;
+    const root=$('#person-opportunities-list');
+    if(root){root.textContent=message;root.setAttribute('aria-busy','false');}
+  }
+  function suspendPersonOpportunities() {
+    ++personSessionRevision;
+    personSessionCheck=null;
+    clearPersonOpportunities('Предложения обновятся при возврате.');
+  }
+  function verifyPersonSession(page=1) {
+    if(mode!=='person'||document.hidden)return Promise.resolve();
+    if(personSessionCheck)return personSessionCheck;
+    const revision=++personSessionRevision;
+    clearPersonOpportunities('Проверяем доступ к предложениям…');
+    const originalActor=state.user?.id??null, originalRole=state.user?.role??null;
+    const task=(async()=>{
+      try{
+        let user;
+        try{user=(await api('/api/me')).user??null;}
+        catch(error){if(error.status!==401)throw error;user=null;}
+        if(revision!==personSessionRevision||document.hidden)return;
+        if((user?.id??null)!==originalActor||(user?.role??null)!==originalRole){
+          // A different session needs a clean page, not just a new actor
+          // header on a dialog or action prepared for another account.
+          clearPersonOpportunities('Аккаунт изменился. Обновляем страницу…');
+          const slot=$('#person-follow-slot'),hint=$('#person-action-hint');
+          if(slot)slot.replaceChildren();
+          if(hint)hint.replaceChildren();
+          if(dialog.open){dialogBusy=false;dialog.close();}
+          $('#community-dialog-content').replaceChildren();
+          location.reload();
+          return;
+        }
+        await loadPersonOpportunities(page);
+      }catch(error){
+        if(revision!==personSessionRevision||document.hidden)return;
+        const root=$('#person-opportunities-list');
+        if(root)root.innerHTML='<p class="notice error" role="alert">Не удалось подтвердить текущий аккаунт. Предложения скрыты.</p><button type="button" class="button secondary" data-action="person-opportunities-refresh" data-page="1">Повторить проверку</button>';
+      }
+    })();
+    personSessionCheck=task;
+    task.finally(()=>{if(personSessionCheck===task)personSessionCheck=null;});
+    return task;
+  }
   function personOpportunityCard(entry, own) {
     const id = esc(entry.id);
     const action = own
@@ -225,7 +270,7 @@
   }
   async function loadPersonOpportunities(page=1) {
     const root = $('#person-opportunities-list');
-    if (!root || mode !== 'person') return;
+    if (!root || mode !== 'person' || document.hidden) return;
     const serial = ++personOpportunitiesRequest;
     const actor = state.user?.id;
     if (!actor) {
@@ -240,7 +285,7 @@
     root.innerHTML='<p class="help">Загружаем предложения…</p>';
     try {
       const result=await api('/api/community/people/'+encodeURIComponent(document.body.dataset.personId)+'/opportunities?page='+page);
-      if (serial!==personOpportunitiesRequest || state.user?.id!==actor || !root.isConnected) return;
+      if (serial!==personOpportunitiesRequest || state.user?.id!==actor || !root.isConnected || document.hidden) return;
       if (!Array.isArray(result.entries)) throw new Error('Не удалось получить предложения.');
       if (!result.entries.length && page>1) return loadPersonOpportunities(1);
       const own=result.own_profile===true;
@@ -1840,7 +1885,7 @@
       else if(action==='portfolio-review-page'){state.portfolioReviewPage=Number(button.dataset.page);await loadPortfolioReview();}
       else if(['approve-portfolio','reject-portfolio','hide-portfolio'].includes(action))moderatePortfolio(button);
       else if(action==='person-opportunities-login' && mode==='person')loginDialog(()=>loadPersonOpportunities());
-      else if(['person-opportunities-page','person-opportunities-refresh'].includes(action)&&mode==='person')await loadPersonOpportunities(Number(button.dataset.page)||1);
+      else if(['person-opportunities-page','person-opportunities-refresh'].includes(action)&&mode==='person')await verifyPersonSession(Number(button.dataset.page)||1);
       else if(action==='respond-opportunity')await requestConnection({entryId:id,publicId:button.dataset.publicId,kind:button.dataset.kind,title:button.dataset.title});
       else if(action==='save-entry'||action==='remove-saved')await changeSaved(button);
       else if(action==='saved-page'){state.savedPage=Number(button.dataset.page);await loadSaved();}
@@ -1936,19 +1981,20 @@
     dialog.addEventListener('cancel',event=>{if(dialogBusy)event.preventDefault();});
     window.addEventListener('beforeunload',event=>{if(state.dirty||state.messageDirty||state.feedDirty||state.feedCommentDirty||state.discoveryDirty||state.portfolioDirty||state.reputationDirty||state.authorDirty||state.builderDirty){event.preventDefault();event.returnValue='';}});
     try{state.user=(await api('/api/me')).user;}catch(error){if(error.status!==401){notice(error.message,'error');if(!['directory','person'].includes(mode)){content.innerHTML='<section class="panel"><h1>Аккаунт временно недоступен</h1><p>Обновите страницу, когда соединение восстановится.</p><button class="button secondary" type="button" id="retry-account">Повторить</button></section>';$('#retry-account').addEventListener('click',()=>location.reload());return;}}}
-    updateIdentity();await renderMode();if(mode!=='feed')refreshFeedAlertBadge();
+    updateIdentity();
     if(mode==='person'){
-      // A shared public passport can remain in BFCache. Do not retain the
-      // authenticated offer cards there; restore via the protected endpoint.
-      window.addEventListener('pagehide',()=>{
-        ++personOpportunitiesRequest;
-        const root=$('#person-opportunities-list');
-        if(root){root.innerHTML='<p class="help">Обновите предложения после возврата.</p>';root.setAttribute('aria-busy','false');}
+      // Hide the private cards before leaving a tab or entering BFCache.
+      // Revalidate the session before loading again; a focus/visibility pair
+      // shares a single in-flight check. Old responses cannot restore cards.
+      window.addEventListener('pagehide',suspendPersonOpportunities);
+      window.addEventListener('pageshow',event=>{if(event.persisted)verifyPersonSession();});
+      document.addEventListener('visibilitychange',()=>{
+        if(document.hidden)suspendPersonOpportunities();
+        else verifyPersonSession();
       });
-      window.addEventListener('pageshow',event=>{
-        if(event.persisted)loadPersonOpportunities().catch(()=>{});
-      });
+      window.addEventListener('focus',()=>verifyPersonSession());
     }
+    await renderMode();if(mode!=='feed')refreshFeedAlertBadge();
   }
   document.addEventListener('DOMContentLoaded',boot);
 })();

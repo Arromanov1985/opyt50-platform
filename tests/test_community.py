@@ -2540,7 +2540,9 @@ def test_person_passport_opportunities_reuse_private_feed_visibility(community):
     assert second.get(url, headers={"X-Community-Actor": str(ids["first"])}).status_code == 409
     assert second.get(url + "?page=0").status_code == 422
     assert second.get(url + "?page=2").json()["entries"] == []
-    assert visitor.post(url).status_code == 405
+    # The CSRF middleware rejects missing mutation headers before routing.
+    assert visitor.post(url).status_code == 403
+    assert mutate(second, "POST", url).status_code == 405
     # A block hides the passport offers exactly as on the opportunity feed.
     connection = connect(clients, profile["public_id"], sender="second")
     assert mutate(second, "POST", "/api/community/connections/" + connection["id"] + "/block").status_code == 200
