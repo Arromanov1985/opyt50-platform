@@ -123,6 +123,7 @@ def run_browser(browser, base, database):
         expect(login_probe.locator("#community-connections-list")).to_be_visible()
         with sqlite3.connect(database) as db:
             initial_notices = db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0]
+        session_security_notices = 0
 
         # Existing resumes must never automatically become discoverable people.
         assert checked(visitor.request.get(base + "/api/community/people"))["total"] == 0
@@ -439,6 +440,12 @@ def run_browser(browser, base, database):
         capture(boris, "community-passport-opportunities-mobile.png")
         # A separate tab can change the shared browser session while the
         # passport remains open. A focus event must revalidate before reuse.
+        with sqlite3.connect(database) as db:
+            before_session_notices = db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0]
+            assert before_session_notices == initial_notices
+            before_device_notices = db.execute(
+                "SELECT COUNT(*) FROM email_outbox WHERE event='new_device_login'"
+            ).fetchone()[0]
         session_probe = page_for("buhgalter@demo.example")
         session_probe.goto(base + "/people/" + person_id, wait_until="networkidle")
         session_offer = session_probe.locator(f'#person-opportunities [data-person-opportunity-id="{offer_id}"]')
@@ -478,6 +485,13 @@ def run_browser(browser, base, database):
         expect(session_offer).to_be_visible()
         other_tab.close()
         session_probe.close()
+        with sqlite3.connect(database) as db:
+            after_device_notices = db.execute(
+                "SELECT COUNT(*) FROM email_outbox WHERE event='new_device_login'"
+            ).fetchone()[0]
+            session_security_notices = after_device_notices - before_device_notices
+            assert session_security_notices == 2, "Two new account/device logins must enqueue security alerts"
+            assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == before_session_notices + session_security_notices
         boris.bring_to_front()
         boris.goto(base + "/community/mentoring", wait_until="networkidle")
         offer_card = boris.locator(f'#feed-list [data-feed-id="{offer_id}"]')
@@ -1197,7 +1211,7 @@ def run_browser(browser, base, database):
             data={"expected_version": published["version"], "publish_consent": True},
         ).status == 409, "A stale tab must not republish after withdrawal"
         with sqlite3.connect(database) as db:
-            assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == initial_notices
+            assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == initial_notices + session_security_notices
         # A stored published status is not permission to share an inaccessible profile.
         outsider.goto(base + "/community/profile", wait_until="networkidle")
         expect(outsider.locator('[data-action="share-profile"]')).to_be_visible()
