@@ -30,6 +30,18 @@
       throw error;
     }finally{clearTimeout(timer);}
   }
+  async function currentUser(){
+    try{return (await api('/api/me')).user??null;}
+    catch(error){if(error.status!==401)throw error;return null;}
+  }
+  function isOwner(user,owner){
+    return user?.role==='employer'&&user.id===owner;
+  }
+  function sessionChanged(){
+    hidePrivate();clearOwner();
+    message('Аккаунт изменился. Данные предыдущего аккаунта скрыты.');
+    gate('Проверьте текущий аккаунт, чтобы продолжить.');
+  }
   function hidePrivate(){
     ++epoch;check=null;ready=false;root.hidden=true;root.replaceChildren();access.replaceChildren();
   }
@@ -38,7 +50,7 @@
   }
   function gate(text){
     root.hidden=true;root.replaceChildren();
-    access.innerHTML='<section class="panel"><p>'+esc(text)+'</p><div class="actions"><a class="button primary" href="/#account">Перейти в личный кабинет</a><button class="button secondary" type="button" id="task-retry">Проверить снова</button></div></section>';
+    access.innerHTML='<section class="panel"><p>'+esc(text)+'</p><div class="actions"><a class="button primary" href="/#dashboard">Перейти в личный кабинет</a><button class="button secondary" type="button" id="task-retry">Проверить снова</button></div></section>';
     $('#task-retry').addEventListener('click',activate);
   }
   async function activate(){
@@ -49,17 +61,21 @@
     message('Проверяем доступ к черновикам…');
     const task=(async()=>{
       try{
-        let user;
-        try{user=(await api('/api/me')).user;}
-        catch(error){if(error.status!==401)throw error;user=null;}
+        const user=await currentUser();
         if(ticket!==epoch||document.hidden)return;
         if(!user||user.role!=='employer'){
           clearOwner();message('Раздел доступен работодателям.');
           gate('Войдите в существующий аккаунт работодателя.');return;
         }
         if(actor!==user.id){clearOwner();actor=user.id;}
-        const data=await api(base);
+        const owner=actor;
+        const data=await api(base,'GET',undefined,owner);
         if(ticket!==epoch||document.hidden)return;
+        // The draft response can have been authorized before a shared cookie
+        // changed in another visible window. Revalidate before any private DOM.
+        const confirmed=await currentUser();
+        if(ticket!==epoch||document.hidden)return;
+        if(!isOwner(confirmed,owner)){sessionChanged();return;}
         if(!Array.isArray(data.tasks))throw new Error('Не удалось получить список задач.');
         rows=data.tasks;editable=data.can_edit===true;limit=data.limit;
         ready=true;message(editable?'Черновики видны только вашей компании.':
@@ -67,7 +83,9 @@
         draw();
       }catch(error){
         if(ticket!==epoch||document.hidden)return;
-        message(error.message,true);gate('Не удалось подтвердить доступ. Данные скрыты.');
+        if(error.status===401||error.status===403||error.status===409)clearOwner();
+        message('Не удалось подтвердить доступ к черновикам.',true);
+        gate('Данные скрыты. Проверьте аккаунт и подключение.');
       }
     })();
     check=task;task.finally(()=>{if(check===task)check=null;});
@@ -110,15 +128,35 @@
     try{
       const data=await api(path,method,body,owner);
       if(ticket!==epoch||actor!==owner||document.hidden)return;
+      const confirmed=await currentUser();
+      if(ticket!==epoch||actor!==owner||document.hidden)return;
+      if(!isOwner(confirmed,owner)){sessionChanged();return;}
       if(!data.task)throw new Error('Сервер не подтвердил сохранение. Обновите список.');
       upsert(data.task);
       if(kind==='save'){editor=null;dirty=false;}
       if(kind==='archive'&&editor?.id===data.task.id){editor=null;dirty=false;}
       message(kind==='save'?'Черновик сохранён. Он не опубликован.':kind==='archive'?'Задача перенесена в архив.':'Задача восстановлена.');
     }catch(error){
-      if(ticket===epoch&&actor===owner&&!document.hidden)message(error.message,true);
+      if(ticket===epoch&&actor===owner&&!document.hidden){
+        // Even an error may arrive after another window changed the session.
+        // Do not redraw an old editor until the owner has been verified.
+        try{
+          const confirmed=await currentUser();
+          if(ticket!==epoch||actor!==owner||document.hidden)return;
+          if(!isOwner(confirmed,owner)){sessionChanged();return;}
+          message(error.message,true);
+        }catch{
+          if(ticket!==epoch||actor!==owner||document.hidden)return;
+          hidePrivate();message('Не удалось подтвердить аккаунт. Данные скрыты.',true);
+          gate('Проверьте подключение и аккаунт.');
+        }
+      }
     }finally{
-      if(pending===token){pending=null;if(ready&&!document.hidden)draw();}
+      if(pending===token){
+        pending=null;
+        if(ticket===epoch&&ready&&!document.hidden)draw();
+        else if(actor===owner&&!document.hidden)activate();
+      }
     }
   }
   root.addEventListener('input',event=>{

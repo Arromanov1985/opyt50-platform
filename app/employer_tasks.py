@@ -84,13 +84,13 @@ def _page() -> HTMLResponse:
 <script src="{_asset('employer-tasks.js')}" defer></script></head><body>
 <a class="skip-link" href="#task-main">К основному содержанию</a>
 <header class="community-header"><div class="wrap header-row"><a class="brand" href="/" aria-label="СТАЖНО — на главную"><img src="/static/brand-symbol.svg" width="32" height="32" alt=""><span class="brand-word">стажно<span class="brand-dot">.</span>ру</span></a>
-<nav aria-label="Основное меню"><a href="/#account">Мой кабинет</a><a href="/community/projects">Проекты</a><a href="/community">Сообщество</a></nav>
+<nav aria-label="Основное меню"><a href="/#dashboard">Мой кабинет</a><a href="/community/projects">Проекты</a><a href="/community">Сообщество</a></nav>
 <div class="header-actions"><button type="button" id="task-reading-mode" class="text-button" aria-pressed="false">Аа Крупный текст</button></div></div></header>
 <main id="task-main" class="wrap task-main"><div class="section-heading"><div><span class="eyebrow">БИРЖА ПРОФЕССИОНАЛЬНОГО ОПЫТА</span><h1>Мои проектные задачи</h1><p>Опишите конкретный результат, для которого компании нужен опыт специалиста.</p></div></div>
 <section class="panel task-intro"><h2>Подготовка задачи</h2><p>Это приватные черновики работодателя. Сейчас они не публикуются, не показываются кандидатам, не создают вакансий и не принимают отклики. Оплата и условия — только описание для будущего обсуждения.</p><p class="help">В тестовом режиме используйте вымышленные данные. Не добавляйте телефоны, ссылки, личные данные и коммерческие тайны.</p></section>
 <p id="task-status" role="status" aria-live="polite">Проверяем аккаунт…</p><div id="task-access"></div><div id="task-workspace" hidden></div>
 <noscript><p>Для работы с приватными черновиками включите JavaScript.</p></noscript></main>
-<footer class="community-footer wrap"><p><strong>СТАЖНО.</strong> Ваш опыт работает на вас.</p><a href="/#account">Вернуться в кабинет</a></footer></body></html>"""
+<footer class="community-footer wrap"><p><strong>СТАЖНО.</strong> Ваш опыт работает на вас.</p><a href="/#dashboard">Вернуться в кабинет</a></footer></body></html>"""
     return HTMLResponse(markup, headers={"Cache-Control": "no-store", "Pragma": "no-cache",
                                          "X-Robots-Tag": "noindex, nofollow"})
 

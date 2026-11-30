@@ -146,6 +146,31 @@ def run_browser(browser, base, database):
             assert anna.request.get(base + "/api/community/employer-tasks").status == 403
             public_shell = checked(visitor.request.get(base + "/api/community/people"))
             assert "Улучшить складской учёт" not in str(public_shell)
+            # The old owner authorized a GET, but the shared session changes
+            # before its response is delivered. No focus/pagehide event is
+            # needed to reject the already received private payload.
+            switch_probe = page_for("company@demo.example")
+            try:
+                switch_probe.goto(base + "/community/employer-tasks", wait_until="networkidle")
+                expect(switch_probe.locator("#task-list")).to_contain_text("Улучшить складской учёт")
+                def switch_during_read(route):
+                    response = route.fetch()
+                    assert "Улучшить складской" in response.json()["tasks"][0]["title"]
+                    checked(switch_probe.request.post(
+                        base + "/api/login", headers=HEADERS,
+                        data={"email":"buhgalter@demo.example","password":PASSWORD},
+                    ))
+                    route.fulfill(response=response)
+                switch_probe.route("**/api/community/employer-tasks", switch_during_read)
+                switch_probe.locator("#task-refresh").click()
+                expect(switch_probe.locator("#task-status")).to_contain_text("Аккаунт изменился")
+                expect(switch_probe.locator("#task-workspace")).to_be_hidden()
+                expect(switch_probe.locator("#task-workspace")).to_be_empty()
+                switch_probe.unroute("**/api/community/employer-tasks", switch_during_read)
+                switch_probe.locator("#task-retry").click()
+                expect(switch_probe.locator("#task-status")).to_contain_text("Раздел доступен работодателям")
+            finally:
+                switch_probe.close()
         finally:
             task_page.close()
         login_probe = page_for()
