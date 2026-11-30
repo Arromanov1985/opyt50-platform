@@ -1353,7 +1353,7 @@ async function showDashboard(scroll = false) {
   await reloadUser(); if (!state.user) { openAuth('login'); return; }
   await refreshActionSummary();
   $('#welcome').textContent = `Здравствуйте, ${state.user.name.split(' ')[0]}!`;
-  $('#account-subtitle').textContent = ({candidate:'Вакансии, отклики и приглашения — в одном месте.',employer:'Вакансии, отклики и знакомства с кандидатами — в одном месте.',admin:'Обзор работы платформы.'})[state.user.role];
+  $('#account-subtitle').textContent = ({candidate:'Работа, новые возможности, общение и обучение — в вашем кабинете.',employer:'Вакансии, отклики и знакомства с кандидатами — в одном месте.',admin:'Обзор работы платформы.'})[state.user.role];
   if (state.user.role === 'candidate') await renderCandidate();
   if (state.user.role === 'employer') await renderEmployer();
   if (state.user.role === 'admin') await renderAdmin();
@@ -2051,8 +2051,92 @@ function candidateStatusChip(ok, yes, no) {
   return `<span class="candidate-status-chip ${ok?'is-ok':'is-pending'}"><i aria-hidden="true">${ok?'✓':'!'}</i>${esc(ok?yes:no)}</span>`;
 }
 
+
+/* Today is the existing candidate overview, not a second account or feed.
+ * Prompts are editorial conversation starters, never presented as user posts.
+ * Article suggestions use only the existing published Journal endpoint.
+ */
+const todayTopics = [
+  'Какой профессиональный совет вы дали бы начинающему коллеге?',
+  'Какой навык помог вам справиться с серьёзными переменами?',
+  'Как объяснить сложную рабочую задачу простыми словами?',
+  'Как вы организуете рабочий день, чтобы оставалось время на себя?',
+  'Какой инструмент или технология недавно облегчили вашу работу?',
+  'Чему вы хотели бы научиться в ближайший месяц?',
+  'Как вы узнаёте, что человеку можно доверить важное дело?',
+  'Какой рабочий процесс вы однажды сделали проще?',
+  'Какой совет поможет подготовиться к новому собеседованию?',
+  'Какие привычки помогают вам учиться новому?',
+  'Как вы находите общий язык с коллегами разных поколений?',
+  'Какой опыт полезнее всего передать следующему поколению?',
+  'Какая совместная задача принесла вам особенно много радости?',
+  'Какую небольшую цель вы хотели бы осуществить на этой неделе?'
+];
+function todayDateKey(now = new Date()) {
+  return Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+}
+function todayHeaderMarkup(now = new Date()) {
+  const date = new Intl.DateTimeFormat('ru-RU', {weekday:'long', day:'numeric', month:'long'}).format(now);
+  return '<section class="today-heading" aria-labelledby="today-heading-title">' +
+    '<p class="today-date">'+esc(date)+'</p><h3 id="today-heading-title">Сегодня</h3>' +
+    '<p>Посмотрите важные обновления, выберите интересное занятие или сделайте следующий шаг в своём темпе.</p></section>';
+}
+function todayDailyMarkup(now = new Date()) {
+  const day = todayDateKey(now);
+  const topic = todayTopics[((day % todayTopics.length) + todayTopics.length) % todayTopics.length];
+  return '<section class="panel today-daily" aria-labelledby="today-daily-title" data-today-day="'+day+'">' +
+    '<div class="today-section-heading"><h3 id="today-daily-title">Время для себя и своего опыта</h3>' +
+    '<p>Не только поиск работы. Выберите то, что интересно вам сегодня.</p></div>' +
+    '<div class="today-card-grid">' +
+    '<article class="today-card"><span class="today-category">ПОЛЕЗНОЕ ЧТЕНИЕ</span>' +
+    '<h4 data-today-article-title>Материалы журнала</h4>' +
+    '<p data-today-article-description>Карьера, цифровые навыки и новые возможности.</p>' +
+    '<a class="btn btn-outline" data-today-article-link href="/journal">Открыть журнал</a></article>' +
+    '<article class="today-card"><span class="today-category">ТЕМА ДЛЯ РАЗГОВОРА</span>' +
+    '<h4>'+esc(topic)+'</h4><p>Поделитесь своим опытом или найдите ответы других участников.</p>' +
+    '<a class="btn btn-outline" href="/community/feed?kind=question">Открыть вопросы сообщества</a></article>' +
+    '<article class="today-card"><span class="today-category">НОВЫЕ НАВЫКИ</span>' +
+    '<h4>Найдите урок для себя</h4><p>Выберите тему в Академии. Учитесь без спешки и возвращайтесь, когда удобно.</p>' +
+    '<a class="btn btn-outline" href="/academy">Открыть Академию</a></article>' +
+    '</div><div class="today-more" aria-label="Другие возможности">' +
+    '<a href="/community/projects">Совместные проекты</a><a href="/community/mentoring">Наставничество</a>' +
+    '<a href="/community/groups">Группы по интересам</a><a href="/community/recommendations">Моя подборка</a>' +
+    '</div></section>';
+}
+async function loadTodayArticle(surface) {
+  if (!surface) return;
+  const title = surface.querySelector('[data-today-article-title]');
+  const description = surface.querySelector('[data-today-article-description]');
+  const link = surface.querySelector('[data-today-article-link]');
+  if (!title || !description || !link) return;
+  // This is public editorial data, not a private cross-account payload.
+  const active = () => surface.isConnected && state.user?.role === 'candidate' &&
+    state.tab === 'overview' && document.querySelector('#dashboard-main .today-daily') === surface;
+  try {
+    const payload = await api('/api/public/journal/highlights', {cache:'no-store'});
+    if (!active()) return;
+    const items = Array.isArray(payload?.articles) ? payload.articles.filter(item =>
+      item && typeof item.title === 'string' && item.title.trim() &&
+      typeof item.slug === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.slug)
+    ) : [];
+    if (!items.length) {
+      description.textContent = 'Пока нет материалов в сегодняшней подборке. Можно открыть журнал.';
+      return;
+    }
+    const day = Number(surface.dataset.todayDay);
+    const article = items[((day % items.length) + items.length) % items.length];
+    title.textContent = article.title;
+    description.textContent = typeof article.description === 'string' && article.description.trim()
+      ? article.description : 'Материал из опубликованного журнала СТАЖНО.';
+    link.href = '/journal/' + article.slug;
+    link.textContent = 'Читать материал';
+  } catch {
+    if (active()) description.textContent = 'Не удалось обновить подборку. Журнал можно открыть напрямую.';
+  }
+}
+
 async function renderCandidate() {
-  const nav = [{id:'overview',label:'Обзор'},{id:'profile',label:'Мой профиль'},{id:'offers',label:'Подходящие вакансии'},{id:'applications',label:'Отклики'},{id:'invitations',label:'Знакомства'},{id:'favorites',label:'Сохранённые'},{id:'changes',label:'Изменения'},{id:'email',label:'Email и доступ'},{id:'security',label:'Безопасность'}];
+  const nav = [{id:'overview',label:'Сегодня'},{id:'profile',label:'Мой профиль'},{id:'offers',label:'Подходящие вакансии'},{id:'applications',label:'Отклики'},{id:'invitations',label:'Знакомства'},{id:'favorites',label:'Сохранённые'},{id:'changes',label:'Изменения'},{id:'email',label:'Email и доступ'},{id:'security',label:'Безопасность'}];
   if (!nav.some(t => t.id === state.tab)) state.tab = 'overview';
   $('#account-content').innerHTML = `<div class="dashboard-grid">${tabsMarkup(nav,'ДЛЯ СОИСКАТЕЛЯ','Ваша карьера')}<div id="dashboard-main"><div class="loading">Загрузка...</div></div></div>`;
   const target = $('#dashboard-main');
@@ -2183,7 +2267,9 @@ async function renderCandidate() {
           action: '<button class="btn btn-outline btn-tiny" data-tab="profile">Дополнить профиль</button>'
         });
       }
+      const today = new Date();
       target.innerHTML = `<div class="overview-stack">
+        ${todayHeaderMarkup(today)}
         <section class="panel dashboard-overview-hero">
           <span class="section-kicker">ВАШ СЛЕДУЮЩИЙ ШАГ</span>
           <div class="overview-priority"><div><h3>${esc(nextTitle)}</h3><p class="muted">${esc(nextText)}</p></div>${nextAction}</div>
@@ -2202,6 +2288,7 @@ async function renderCandidate() {
           <button type="button" class="overview-stat-card" data-action="open-candidate-invitations" data-filter="${introductionOverviewFilter}"><strong>${activeIntroductions}</strong><span>Знакомства</span><small>${pendingInvitations ? `Требуют ответа: ${pendingInvitations}` : waitingEmployerInvitations.length ? `Ждём работодателя: ${waitingEmployerInvitations.length}` : openedIntroductions.length ? `Контакты переданы: ${openedIntroductions.length}` : 'Новых действий нет'}</small></button>
           <button type="button" class="overview-stat-card" data-tab="favorites"><strong>${favorites.length}</strong><span>Избранное</span><small>Сохранённые вакансии</small></button>
         </section>
+        ${todayDailyMarkup(today)}
         ${overviewTaskListMarkup('Что сделать дальше', candidateTasks)}
         ${candidateApplicationStageOverview(applications)}
         ${candidateInteractionFeedMarkup(applications,invitations)}
@@ -2218,6 +2305,7 @@ async function renderCandidate() {
         </section>
         ${favorites.length ? `<section class="candidate-saved-strip"><div><span class="section-kicker">СОХРАНЕНО</span><strong>${favorites.length} вакансий в избранном</strong><small>Можно вернуться к ним позже и сравнить условия.</small></div><button class="btn btn-outline btn-tiny" data-tab="favorites">Открыть сохранённые →</button></section>` : ''}
       </div>`;
+      void loadTodayArticle(target.querySelector('.today-daily'));
     } else if (state.tab === 'profile') target.innerHTML = profileMarkup(state.user.profile, state.user);
     else if (state.tab === 'offers') {
       const {jobs} = await api('/api/candidate/jobs');
