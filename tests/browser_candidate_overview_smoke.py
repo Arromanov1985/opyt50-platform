@@ -372,6 +372,25 @@ def run_overview(page):
     assert not navigation_writes, "Overview navigation must not mutate account or application state: " + str(navigation_writes)
 
     exercise_saved_searches(page)
+    # Explicit preference writes are tested after the read-only navigation assertion.
+    assert page.request.post(URL + "/api/logout", headers=HEADERS).status == 200
+    login(page, "kladovshik@demo.example")
+    preferences = page.locator("[data-today-preferences]")
+    expect(preferences.locator("summary")).to_be_visible()
+    preferences.locator("summary").click()
+    preferences.locator("input[value=learning]").check()
+    preferences.locator("button[type=submit]").click()
+    expect(preferences.locator("[role=status]")).to_contain_text("Интересы сохранены")
+    expect(page.locator("[data-today-personal-action]")).to_contain_text("Освоить полезный навык")
+    expect(page.locator("[data-today-personal-action] a")).to_have_attribute("href", "/academy")
+    page.reload()
+    expect(page.locator("[data-today-personal-action]")).to_contain_text("Освоить полезный навык")
+    preferences.locator("summary").click()
+    expect(preferences.locator("input[value=learning]")).to_be_checked()
+    preferences.locator("[data-today-clear]").click()
+    preferences.locator("button[type=submit]").click()
+    expect(preferences.locator("[role=status]")).to_contain_text("Настройки удалены")
+    expect(page.locator("[data-today-personal-action]")).to_be_hidden()
     if browser_errors:
         raise AssertionError("Uncaught browser errors: " + " | ".join(browser_errors))
 

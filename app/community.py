@@ -301,6 +301,12 @@ COMMUNITY_DDL = (
         revision TEXT NOT NULL,
         updated_at TEXT NOT NULL
     )""",
+    """CREATE TABLE IF NOT EXISTS community_today_preferences (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        goals_json TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS community_feed_follows (
         follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         target_id INTEGER NOT NULL REFERENCES community_profiles(user_id) ON DELETE CASCADE,
@@ -1228,6 +1234,9 @@ def install_community_routes(app) -> None:
 
     from .employer_tasks import install_employer_task_routes
     install_employer_task_routes(app, community_user, throttle, get_connection, allowed)
+
+    from .today_preferences import install_today_preferences
+    install_today_preferences(app, community_user, throttle, get_connection, allowed)
 
     from .community_reputation import install_reputation_routes
     install_reputation_routes(app, community_user, throttle, get_connection, allowed, record_security_event)

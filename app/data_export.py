@@ -116,6 +116,12 @@ def build_personal_data_snapshot(db, user_id: int) -> dict:
         )
     if role == "candidate":
         section(
+            "my_today_preferences",
+            "SELECT goals_json,updated_at FROM community_today_preferences WHERE user_id=?",
+        )
+        for item in data["sections"]["my_today_preferences"]:
+            item["goals"] = _safe_json_list(item.pop("goals_json"))
+        section(
             "my_written_recommendations",
             """SELECT id,connection_id,skill,context,body,status,version,author_consent_at,
                       recipient_consent_at,consent_version,moderation_reason,created_at,updated_at,published_at

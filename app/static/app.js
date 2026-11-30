@@ -2072,6 +2072,18 @@ const todayTopics = [
   'Какая совместная задача принесла вам особенно много радости?',
   'Какую небольшую цель вы хотели бы осуществить на этой неделе?'
 ];
+const todayGoals = {
+  work:{label:'Найти или сменить работу',action:'Посмотреть вакансии по вашему опыту',detail:'Сравните подходящие предложения и выберите следующий шаг.',button:'<button type="button" class="btn btn-outline" data-tab="offers">К вакансиям</button>',prompts:['Какой опыт особенно помогает вам при смене работы?','Что важно узнать о новой компании до собеседования?']},
+  income:{label:'Дополнительный заработок',action:'Выбрать проект или разовую задачу',detail:'Посмотрите существующие предложения участников. Условия сотрудничества уточняются отдельно.',button:'<a class="btn btn-outline" href="/community/projects">Смотреть проекты</a>',prompts:['Какой навык можно применить в разовом проекте?','Что делает проектную работу удобной для вас?']},
+  learning:{label:'Учиться новому',action:'Освоить полезный навык',detail:'В Академии можно выбрать урок и заниматься в удобном темпе.',button:'<a class="btn btn-outline" href="/academy">К обучению</a>',prompts:['Чему вы хотели бы научиться в ближайший месяц?','Какой новый инструмент вы недавно освоили?']},
+  mentoring:{label:'Передавать свой опыт',action:'Поделиться профессиональными знаниями',detail:'Познакомьтесь с возможностями наставничества и обмена опытом.',button:'<a class="btn btn-outline" href="/community/mentoring">К наставничеству</a>',prompts:['Какой совет вы хотели бы передать молодым коллегам?','Как вы помогаете новичку поверить в свои силы?']},
+  communication:{label:'Общаться и знакомиться',action:'Продолжить профессиональное общение',detail:'Откройте свои связи, запросы и разговоры. Знакомства остаются добровольными.',button:'<a class="btn btn-outline" href="/community/connections">Мои связи</a>',prompts:['Что помогает вам находить общий язык с новыми людьми?','Какие темы вам интересно обсуждать с коллегами?']},
+  interests:{label:'Найти единомышленников',action:'Посмотреть группы по интересам',detail:'Выберите существующую тематическую группу, которая вам близка.',button:'<a class="btn btn-outline" href="/community/groups">К группам</a>',prompts:['Какие увлечения помогают вам развиваться?','О какой теме вам было бы интересно поговорить с единомышленниками?']}
+};
+const todayPreferencesUrl = '/api/community/today/preferences';
+function todayDefaultTopic(day) {
+  return todayTopics[((day % todayTopics.length) + todayTopics.length) % todayTopics.length];
+}
 function todayDateKey(now = new Date()) {
   return Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
 }
@@ -2083,17 +2095,19 @@ function todayHeaderMarkup(now = new Date()) {
 }
 function todayDailyMarkup(now = new Date()) {
   const day = todayDateKey(now);
-  const topic = todayTopics[((day % todayTopics.length) + todayTopics.length) % todayTopics.length];
+  const topic = todayDefaultTopic(day);
   return '<section class="panel today-daily" aria-labelledby="today-daily-title" data-today-day="'+day+'">' +
     '<div class="today-section-heading"><h3 id="today-daily-title">Время для себя и своего опыта</h3>' +
     '<p>Не только поиск работы. Выберите то, что интересно вам сегодня.</p></div>' +
+    '<div class="today-preferences" data-today-preferences><p role="status">Загружаем настройки интересов…</p></div>' +
+    '<div class="today-personal-action" data-today-personal-action hidden></div>' +
     '<div class="today-card-grid">' +
     '<article class="today-card"><span class="today-category">ПОЛЕЗНОЕ ЧТЕНИЕ</span>' +
     '<h4 data-today-article-title>Материалы журнала</h4>' +
     '<p data-today-article-description>Карьера, цифровые навыки и новые возможности.</p>' +
     '<a class="btn btn-outline" data-today-article-link href="/journal">Открыть журнал</a></article>' +
     '<article class="today-card"><span class="today-category">ТЕМА ДЛЯ РАЗГОВОРА</span>' +
-    '<h4>'+esc(topic)+'</h4><p>Поделитесь своим опытом или найдите ответы других участников.</p>' +
+    '<h4 data-today-topic>'+esc(topic)+'</h4><p>Поделитесь своим опытом или найдите ответы других участников.</p>' +
     '<a class="btn btn-outline" href="/community/feed?kind=question">Открыть вопросы сообщества</a></article>' +
     '<article class="today-card"><span class="today-category">НОВЫЕ НАВЫКИ</span>' +
     '<h4>Найдите урок для себя</h4><p>Выберите тему в Академии. Учитесь без спешки и возвращайтесь, когда удобно.</p>' +
@@ -2102,6 +2116,145 @@ function todayDailyMarkup(now = new Date()) {
     '<a href="/community/projects">Совместные проекты</a><a href="/community/mentoring">Наставничество</a>' +
     '<a href="/community/groups">Группы по интересам</a><a href="/community/recommendations">Моя подборка</a>' +
     '</div></section>';
+}
+
+function paintTodayGoals(surface, goals) {
+  const topic = surface.querySelector('[data-today-topic]');
+  const action = surface.querySelector('[data-today-personal-action]');
+  const day = Number(surface.dataset.todayDay);
+  const selected = Object.keys(todayGoals).filter(key => goals.includes(key));
+  if (!selected.length) {
+    topic.textContent = todayDefaultTopic(day);
+    action.hidden = true;
+    action.replaceChildren();
+    return;
+  }
+  const goal = todayGoals[selected[((day % selected.length) + selected.length) % selected.length]];
+  topic.textContent = goal.prompts[((Math.floor(day / selected.length) % goal.prompts.length) + goal.prompts.length) % goal.prompts.length];
+  action.innerHTML = '<p class="today-category">ПО ВАШИМ ИНТЕРЕСАМ · '+esc(goal.label)+'</p>'+
+    '<h4>'+esc(goal.action)+'</h4><p>'+esc(goal.detail)+'</p>'+goal.button;
+  action.hidden = false;
+}
+async function loadTodayPreferences(surface) {
+  if (!surface || !state.user || state.user.role !== 'candidate') return;
+  const owner = String(state.user.id);
+  const container = surface.querySelector('[data-today-preferences]');
+  if (!container) return;
+  const active = () => surface.isConnected && state.tab === 'overview' &&
+    state.user?.role === 'candidate' && String(state.user.id) === owner &&
+    document.querySelector('#dashboard-main .today-daily') === surface;
+  const options = {cache:'no-store',headers:{'X-Community-Actor':owner}};
+  let settings = null;
+  let pending = false;
+  let epoch = 0;
+  const neutral = message => {
+    if (!active()) return;
+    settings = null;
+    paintTodayGoals(surface, []);
+    container.replaceChildren();
+    const status = document.createElement('p');
+    status.setAttribute('role','status');
+    status.textContent = message;
+    container.append(status);
+  };
+  const sameSession = async () => {
+    const me = await api('/api/me', {cache:'no-store'});
+    return active() && me.user?.role === 'candidate' && String(me.user.id) === owner;
+  };
+  const sessionMessage = 'Не удалось подтвердить аккаунт. Обновите кабинет, чтобы настроить интересы.';
+  try {
+    const result = await api(todayPreferencesUrl, options);
+    if (!active()) return;
+    if (!await sameSession()) { neutral(sessionMessage); return; }
+    if (!active()) return;
+    settings = result.settings;
+    const goals = Array.isArray(settings?.goals) ? settings.goals : [];
+    container.innerHTML = '<details class="today-interest-details"><summary data-today-interests-summary>Настроить мои интересы</summary>'+
+      '<p>Выберите всё, что вам сейчас важно. Это добровольно, видно только вам и не влияет на решения работодателей. Можно пропустить или изменить выбор в любое время.</p>'+
+      '<form data-today-interests-form><fieldset><legend>Что вам интересно?</legend><div class="today-interest-options">'+
+      Object.entries(todayGoals).map(([key,goal])=>'<label><input type="checkbox" name="goal" value="'+key+'"'+(goals.includes(key)?' checked':'')+'><span>'+esc(goal.label)+'</span></label>').join('')+
+      '</div></fieldset><div class="today-interest-actions"><button type="submit" class="btn btn-primary">Сохранить интересы</button>'+
+      '<button type="button" class="btn btn-outline" data-today-clear>Очистить выбор</button></div>'+
+      '<p class="today-interest-status" data-today-interest-status role="status" aria-live="polite"></p></form></details>';
+    const form = container.querySelector('form');
+    const details = container.querySelector('details');
+    const summary = container.querySelector('summary');
+    const status = container.querySelector('[data-today-interest-status]');
+    const updateSummary = () => {
+      const count = settings.goals.length;
+      summary.textContent = count ? 'Мои интересы · выбрано '+count : 'Настроить мои интересы';
+    };
+    updateSummary();
+    paintTodayGoals(surface, goals);
+    form.querySelector('[data-today-clear]').addEventListener('click',()=>{
+      form.querySelectorAll('input[name="goal"]').forEach(input=>input.checked=false);
+      status.textContent='Выбор очищен. Нажмите «Сохранить интересы», чтобы убрать настройки.';
+    });
+    const setBusy = busy => form.querySelectorAll('input,button').forEach(element=>element.disabled=busy);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      event.stopPropagation();
+      if (pending || !active() || !settings) return;
+      const selected = [...form.querySelectorAll('input[name="goal"]:checked')].map(input=>input.value);
+      pending = true;
+      setBusy(true);
+      const ticket = ++epoch;
+      status.textContent='Сохраняем интересы…';
+      try {
+        if (!await sameSession()) { neutral(sessionMessage); return; }
+        if (!active() || ticket !== epoch) return;
+        const response = await api(todayPreferencesUrl,{...options,method:'PUT',
+          body:JSON.stringify({goals:selected,expected_revision:settings.revision})});
+        if (!active() || ticket !== epoch) return;
+        if (!await sameSession()) { neutral(sessionMessage); return; }
+        if (!active() || ticket !== epoch) return;
+        settings = response.settings;
+        updateSummary();
+        paintTodayGoals(surface, settings.goals);
+        status.textContent = settings.goals.length ? 'Интересы сохранены. Подборка обновлена.' : 'Настройки удалены. Показана общая подборка.';
+      } catch(error) {
+        if (!active() || ticket !== epoch) return;
+        if (error.httpStatus === 401 || error.httpStatus === 403) { neutral(sessionMessage); return; }
+        if (error.httpStatus === 409) {
+          try { if (!await sameSession()) { neutral(sessionMessage); return; } }
+          catch { neutral(sessionMessage); return; }
+        }
+        status.textContent = error.message || 'Не удалось сохранить интересы. Ваш выбор остался в форме.';
+      } finally {
+        pending = false;
+        if (active() && form.isConnected) setBusy(false);
+      }
+    });
+    // Returning to an old tab must not disclose its settings under a new account.
+    // Unsubmitted checkboxes stay in the existing form when the identity is unchanged.
+    const controller = new AbortController();
+    const verifyOnReturn = async () => {
+      if (!active()) { controller.abort(); return; }
+      if (document.hidden || pending || !settings) return;
+      container.hidden = true;
+      const action = surface.querySelector('[data-today-personal-action]');
+      paintTodayGoals(surface, []);
+      try {
+        if (!await sameSession()) { neutral(sessionMessage); controller.abort(); return; }
+        if (active() && settings) paintTodayGoals(surface, settings.goals);
+      } catch {
+        neutral(sessionMessage); controller.abort();
+      } finally {
+        if (active()) container.hidden = false;
+      }
+    };
+    document.addEventListener('visibilitychange',()=>{
+      if (!active()) { controller.abort(); return; }
+      if (document.hidden) {
+        container.hidden = true;
+        paintTodayGoals(surface, []);
+      } else void verifyOnReturn();
+    },{signal:controller.signal});
+    window.addEventListener('focus',verifyOnReturn,{signal:controller.signal});
+    window.addEventListener('pagehide',()=>{controller.abort();neutral(sessionMessage);},{once:true,signal:controller.signal});
+  } catch {
+    neutral('Настройки интересов пока недоступны. Остальные возможности работают как обычно.');
+  }
 }
 async function loadTodayArticle(surface) {
   if (!surface) return;
@@ -2305,7 +2458,9 @@ async function renderCandidate() {
         </section>
         ${favorites.length ? `<section class="candidate-saved-strip"><div><span class="section-kicker">СОХРАНЕНО</span><strong>${favorites.length} вакансий в избранном</strong><small>Можно вернуться к ним позже и сравнить условия.</small></div><button class="btn btn-outline btn-tiny" data-tab="favorites">Открыть сохранённые →</button></section>` : ''}
       </div>`;
-      void loadTodayArticle(target.querySelector('.today-daily'));
+      const todaySurface = target.querySelector('.today-daily');
+      void loadTodayArticle(todaySurface);
+      void loadTodayPreferences(todaySurface);
     } else if (state.tab === 'profile') target.innerHTML = profileMarkup(state.user.profile, state.user);
     else if (state.tab === 'offers') {
       const {jobs} = await api('/api/candidate/jobs');
