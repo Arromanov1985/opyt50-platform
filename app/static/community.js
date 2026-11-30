@@ -726,6 +726,8 @@
     if(mine)drawFeedMine(mine);
     const params=new URLSearchParams(location.search);
     if(params.get('following')==='true')$('#feed-following').value='true';
+    const requestedKind=params.get('kind');
+    if(Object.prototype.hasOwnProperty.call(feedCategories,requestedKind||''))$('#feed-category').value=requestedKind;
     // Failure in a secondary panel must never replace the composer.
     await Promise.all([
       loadFeed().catch(error=>notice(error.message,'error')),

@@ -1,5 +1,6 @@
 """Browser smoke for the candidate career overview."""
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -268,6 +269,13 @@ def run_overview(page):
     expect(dashboard.locator(".overview-priority [data-action='open-candidate-invitations']")).to_be_visible()
     expect(dashboard.locator(".candidate-status-row")).to_contain_text("Подтвердите email")
     expect(dashboard).to_contain_text("ВАШ СЛЕДУЮЩИЙ ШАГ")
+    expect(dashboard.locator("#today-heading-title")).to_have_text("Сегодня")
+    expect(dashboard.locator(".today-date")).not_to_have_text("")
+    expect(dashboard.locator(".today-card")).to_have_count(3)
+    expect(dashboard.locator("[data-today-article-link]")).to_have_attribute("href", re.compile(r"^/journal/[a-z0-9-]+$"))
+    expect(dashboard.locator(".today-card a[href='/community/feed?kind=question']")).to_be_visible()
+    expect(dashboard.locator(".today-card a[href='/academy']")).to_be_visible()
+    expect(dashboard.locator(".today-more a[href='/community/projects']")).to_be_visible()
     expect(dashboard.locator(".overview-stat-card")).to_have_count(4)
     expect(dashboard.locator(".candidate-status-row")).to_be_visible()
     expect(dashboard.locator(".candidate-status-chip")).to_have_count(3)
@@ -299,6 +307,14 @@ def run_overview(page):
     }"""), "Candidate action center must fit a 390px viewport"
     expect(dashboard.locator(".candidate-status-row")).to_be_visible()
     expect(dashboard.locator(".candidate-status-chip").first).to_be_visible()
+    for width in (390, 320):
+        page.set_viewport_size({"width": width, "height": 844})
+        assert page.evaluate("""() => {
+          const daily = document.querySelector(".today-daily");
+          return daily && daily.scrollWidth <= daily.clientWidth + 3 &&
+            [...daily.querySelectorAll("a")].every(a => a.getBoundingClientRect().height >= 44);
+        }"""), f"Today links and content must remain readable at {width}px"
+    page.set_viewport_size({"width": 390, "height": 844})
     mobile_section = page.locator("[data-dashboard-tab-select]")
     expect(mobile_section).to_be_visible()
     expect(mobile_section.locator("option")).to_have_count(9)
