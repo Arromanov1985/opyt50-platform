@@ -76,6 +76,7 @@ WHERE (?<>0 OR COALESCE(v.parent_id,'')=?)
   AND (?='' OR v.kind=?)
   AND (?=0 OR v.author_id<>actor.viewer_id)
   AND (?='' OR v.group_slug=?)
+  AND (?='' OR v.public_id=?)
   AND (?=0 OR v.id IN (
       SELECT se.entry_id FROM community_saved_entries se WHERE se.user_id=actor.viewer_id
       ORDER BY se.created_at DESC,se.entry_id LIMIT ? OFFSET ?
@@ -177,10 +178,12 @@ def _visible(db, viewer: int, parent: str = "", entry_id: str = "",
              following: bool = False, alerts: int = 0,
              opportunity_only: bool = False, intent: str = "", meeting_format: str = "",
              commitment: str = "", city: str = "", saved_page: int = 0,
-             exclude_self: bool = False, match_profile: bool = False, group_slug: str = "") -> dict:
+             exclude_self: bool = False, match_profile: bool = False, group_slug: str = "",
+             author_public_id: str = "") -> dict:
     rows = db.execute(_VISIBLE_SQL, (
         viewer, alerts, parent, int(following), alerts, alerts,
-        entry_id, entry_id, kind, kind, int(exclude_self), group_slug, group_slug, int(bool(saved_page)),
+        entry_id, entry_id, kind, kind, int(exclude_self), group_slug, group_slug,
+        author_public_id, author_public_id, int(bool(saved_page)),
         PAGE_SIZE, max(0, saved_page - 1) * PAGE_SIZE, int(opportunity_only),
         intent, intent, meeting_format, meeting_format, commitment, commitment, city, city,
         q, q, q, int(opportunity_only or match_profile), q, q,
@@ -273,6 +276,27 @@ def install_feed_routes(app, community_user, throttle, get_connection, allowed, 
         result["own_public_id"] = own["public_id"] if own else None
         result["can_publish"] = can_publish(user, db)
         return _private(result)
+
+    @app.get("/api/community/people/{public_id}/opportunities")
+    def person_opportunities(public_id: str, page: int = Query(default=1, ge=1, le=10000),
+                             user: dict = Depends(community_user), db=Depends(get_connection)):
+        """A signed-in passport view of the existing moderated opportunities.
+
+        Use the same visibility, reciprocal-block and privacy filters as the
+        feed, before pagination. Never broaden feed consent to guests.
+        """
+        reader(user, db)
+        if not 1 <= len(public_id) <= 64:
+            raise HTTPException(404, "Профиль недоступен")
+        result = _visible(db, user["id"], page=page, opportunity_only=True,
+                          author_public_id=public_id)
+        own = db.execute("SELECT public_id FROM community_profiles WHERE user_id=?",
+                         (user["id"],)).fetchone()
+        return _private({
+            "entries": result["entries"], "page": result["page"],
+            "has_more": result["has_more"],
+            "own_profile": bool(own and own["public_id"] == public_id),
+        })
 
     @app.get("/api/community/feed/mine")
     def mine(page: int = Query(default=1, ge=1, le=10000),

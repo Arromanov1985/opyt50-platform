@@ -65,7 +65,7 @@ def _public_content(person: dict, portfolio: list[dict] | None = None,
     return f"""<nav class="breadcrumbs" aria-label="Путь к странице"><a href="/community">Профессиональное сообщество</a><span aria-hidden="true">/</span><span>Профиль</span></nav>
 <section class="person-layout">
   <article class="panel public-person" data-person-id="{_e(person['public_id'])}">
-    <span class="eyebrow">ПРОФЕССИОНАЛЬНЫЙ ПРОФИЛЬ</span>
+    <span class="eyebrow">ПРОФЕССИОНАЛЬНЫЙ ПАСПОРТ</span>
     <div class="person-identity"><div class="person-avatar" aria-hidden="true">{_e(person['public_name'][:1])}</div><div><h1>{_e(person['public_name'])}</h1><p class="person-role-label">Профессиональное направление</p><p class="person-headline">{_e(person['headline'])}</p></div></div>
     <dl class="person-facts"><div><dt>Город</dt><dd>{_e(person.get('city') or 'Не указан')}</dd></div><div><dt>Цель знакомства</dt><dd>{_e(GOALS.get(person.get('goal'), 'Не указана'))}</dd></div></dl>
     <section class="person-section person-skills"><h2>Навыки и темы</h2><p class="multiline">{_e(person.get('skills') or 'Участник пока не добавил навыки.')}</p></section>
@@ -82,6 +82,11 @@ def _public_content(person: dict, portfolio: list[dict] | None = None,
   <aside class="panel safety-note person-safety"><h2>Как оценить профиль</h2><p>Модерация проверяет содержание профиля, но не подтверждает квалификацию и не гарантирует результат знакомства.</p><p>Обсудите конкретную задачу и ожидания до начала совместной работы.</p><button class="text-button" id="report-person" type="button">Сообщить о проблеме</button>
   </aside>
   {_portfolio_content(portfolio or [])}
+  <section class="panel person-portfolio person-opportunities" id="person-opportunities" aria-labelledby="person-opportunities-title">
+    <h2 id="person-opportunities-title">Предложения по проектам и наставничеству</h2>
+    <p class="help">Здесь участники и работодатели могут обсудить конкретные предложения. Содержание доступно после входа; контакты и условия сотрудничества не раскрываются автоматически.</p>
+    <div id="person-opportunities-list" aria-live="polite"><p class="help">Войдите в аккаунт участника или работодателя для просмотра предложений.</p></div>
+  </section>
   {_reputation_content(reputation or [])}
 </section>"""
 
