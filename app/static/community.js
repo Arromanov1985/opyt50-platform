@@ -63,10 +63,11 @@
     finally {
       state.busy.delete(root); root.removeAttribute('aria-busy');
       controls.forEach(([node, disabled]) => { if (node.isConnected) node.disabled = disabled; });
-      if (dialog.contains(root) || !root.isConnected) dialogBusy = false;
+      if (dialog.contains(root) || (!root.isConnected && !dialog.open)) dialogBusy = false;
     }
   }
   function openDialog(title, markup) {
+    delete dialog.dataset.personOffer;
     $('#community-dialog-title').textContent = title;
     $('#community-dialog-content').innerHTML = markup;
     if (!dialog.open) dialog.showModal();
@@ -188,22 +189,29 @@
 
   async function requestConnection(target=null) {
     const publicId=target?.publicId||document.body.dataset.personId;
+    const protectedOffer=mode==='person'&&Boolean(target);
+    const revision=personSessionRevision, actor=state.user?.id;
+    const current=()=>!protectedOffer||(revision===personSessionRevision&&state.user?.id===actor&&!document.hidden);
+    if(protectedOffer&&(!actor||!current()||personSessionCheck))return;
     if (!state.user) return loginDialog(()=>requestConnection(target));
     if (state.user.role === 'admin') { notice('Администратор проверяет профили. Для знакомства используйте обычный аккаунт участника.','warning'); return; }
     if (state.user.role === 'candidate') {
       const own=(await api('/api/community/profile')).profile;
+      if(!current())return;
       if (own.public_id === publicId) { notice('Это ваша профессиональная страница.'); return; }
       if (own.status !== 'published') { openDialog('Сначала представьтесь', '<p>Чтобы отправить запрос коллеге, опубликуйте свой профессиональный профиль. Так человек сможет понять, кто предлагает знакомство.</p><a class="button primary" href="/community/profile">Подготовить мой профиль</a>'); return; }
     }
     openDialog('Предложить профессиональное знакомство', `<p class="help">Участник сам решит, начинать ли разговор. Контакты из аккаунта не передаются.</p><form id="connection-request-form" class="dialog-form"><div class="field"><label for="connection-purpose">О чём хотите поговорить</label><select id="connection-purpose" name="purpose">${options(goals,target?.kind||'exchange')}</select></div><div class="field"><label for="connection-note">Коротко о предложении</label><textarea id="connection-note" name="note" maxlength="500" rows="4" placeholder="Расскажите, что вас заинтересовало и чем можете быть полезны."></textarea><p class="help">Без телефона, email и ссылок. Личная переписка откроется после согласия.</p></div><button class="button primary" type="submit">Отправить запрос</button></form>`);
     if(target){
+      if(protectedOffer)dialog.dataset.personOffer='yes';
       const form=$('#connection-request-form');
       form.elements.purpose.value=target.kind;
       form.elements.purpose.disabled=true;
       form.elements.note.value='По предложению «'+target.title+'»: ';
     }
-    $('#connection-request-form').addEventListener('submit', event => {event.preventDefault(); const form=event.currentTarget; const data=Object.fromEntries(new FormData(form)); busy(form,async()=>{
+    $('#connection-request-form').addEventListener('submit', event => {event.preventDefault(); const form=event.currentTarget; if(!current()||!form.isConnected)return; const data=Object.fromEntries(new FormData(form)); busy(form,async()=>{
       const result=await api('/api/community/connections',{method:'POST',body:{...data,public_id:publicId,...(target?{purpose:target.kind,opportunity_id:target.entryId}:{})}});
+      if(protectedOffer&&(!current()||!form.isConnected))return;
       dialogBusy=false; closeDialog(); notice(result.connection.status==='accepted' ? 'Вы уже знакомы. Разговор доступен в «Моих связях».' : 'Запрос отправлен. Ответ появится в «Моих связях».');
       const hint=$('#person-action-hint');
       if(hint)hint.innerHTML=`<a href="/community/connections?thread=${encodeURIComponent(result.connection.id)}">Открыть мои связи →</a>`;
@@ -216,8 +224,17 @@
     $('#community-report-form').addEventListener('submit', event=>{event.preventDefault();const form=event.currentTarget;const data=Object.fromEntries(new FormData(form));busy(form,async()=>{await api('/api/community/reports',{method:'POST',body:{...target,...data}});dialogBusy=false;closeDialog();notice('Жалоба передана модератору. Спасибо, что помогаете сохранять безопасное общение.');});});
   }
   let personOpportunitiesRequest = 0, personSessionRevision = 0, personSessionCheck = null;
+  function clearPersonOfferDialog() {
+    if(dialog.dataset.personOffer!=='yes')return;
+    delete dialog.dataset.personOffer;
+    dialogBusy=false;
+    if(dialog.open)dialog.close();
+    $('#community-dialog-title').textContent='';
+    $('#community-dialog-content').replaceChildren();
+  }
   function clearPersonOpportunities(message='Обновляем предложения…') {
     ++personOpportunitiesRequest;
+    clearPersonOfferDialog();
     const root=$('#person-opportunities-list');
     if(root){root.textContent=message;root.setAttribute('aria-busy','false');}
   }
@@ -645,10 +662,16 @@
     $('#feed-alerts-list').innerHTML=result.entries.length?result.entries.map(entry=>'<article class="feed-alert-row"><p class="help">Новый комментарий к вашей публикации</p><h3>'+esc(entry.root_title||'Обсуждение')+'</h3><p><strong>'+esc(entry.public_name)+'</strong> · '+esc(date(entry.published_at))+'</p><p class="multiline">'+esc(entry.body)+'</p><div class="actions"><button type="button" class="button primary compact" data-action="open-feed-thread" data-id="'+esc(entry.parent_id)+'">Открыть обсуждение</button><button type="button" class="button secondary compact" data-action="read-feed-alert" data-id="'+esc(entry.id)+'">Отметить прочитанным</button></div></article>').join('')+pager(result.page,result.has_more,'feed-alerts-page'):'<p class="help">Новых комментариев пока нет. Здесь появятся одобренные ответы других участников к вашим публикациям.</p>';
   }
   function reportFeed(id){
+    const protectedOffer=mode==='person';
+    const revision=personSessionRevision, actor=state.user?.id;
+    const current=()=>!protectedOffer||(revision===personSessionRevision&&actor&&state.user?.id===actor&&!document.hidden);
+    if(protectedOffer&&(!current()||personSessionCheck))return;
     openDialog('Пожаловаться на текст','<form id="feed-report-form" class="dialog-form"><p>Жалоба будет доступна модератору, но не автору текста. Укажите, что следует проверить.</p><div class="field"><label for="feed-report-reason">Причина</label><select name="reason" id="feed-report-reason">'+options(reasons,'spam')+'</select></div><div class="field"><label for="feed-report-details">Подробности (необязательно)</label><textarea name="details" id="feed-report-details" maxlength="1000" rows="4"></textarea></div><div class="actions"><button type="submit" class="button primary">Отправить жалобу</button><button type="button" class="button secondary" data-close-dialog>Отмена</button></div></form>');
+    if(protectedOffer)dialog.dataset.personOffer='yes';
     const form=$('#feed-report-form');
-    form.addEventListener('submit',event=>{event.preventDefault();const body=Object.fromEntries(new FormData(form));busy(form,async()=>{
+    form.addEventListener('submit',event=>{event.preventDefault();if(!current()||!form.isConnected)return;const body=Object.fromEntries(new FormData(form));busy(form,async()=>{
       await api('/api/community/feed/'+encodeURIComponent(id)+'/reports',{method:'POST',body});
+      if(protectedOffer&&(!current()||!form.isConnected))return;
       dialogBusy=false;closeDialog();notice('Жалоба передана модератору.');
     });});
   }
@@ -1979,6 +2002,7 @@
     $('#close-community-dialog').addEventListener('click',closeDialog);
     dialog.addEventListener('click',event=>{if(event.target.closest('[data-close-dialog]'))closeDialog();});
     dialog.addEventListener('cancel',event=>{if(dialogBusy)event.preventDefault();});
+    dialog.addEventListener('close',()=>{if(!dialog.open)clearPersonOfferDialog();});
     window.addEventListener('beforeunload',event=>{if(state.dirty||state.messageDirty||state.feedDirty||state.feedCommentDirty||state.discoveryDirty||state.portfolioDirty||state.reputationDirty||state.authorDirty||state.builderDirty){event.preventDefault();event.returnValue='';}});
     try{state.user=(await api('/api/me')).user;}catch(error){if(error.status!==401){notice(error.message,'error');if(!['directory','person'].includes(mode)){content.innerHTML='<section class="panel"><h1>Аккаунт временно недоступен</h1><p>Обновите страницу, когда соединение восстановится.</p><button class="button secondary" type="button" id="retry-account">Повторить</button></section>';$('#retry-account').addEventListener('click',()=>location.reload());return;}}}
     updateIdentity();
