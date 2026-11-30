@@ -1594,8 +1594,10 @@ def test_groups_private_membership_and_moderated_discussions(community):
     sales = groups + "/sales/membership"
     assert visitor.get(groups).status_code == 401
     catalog = first.get(groups).json()
-    assert len(catalog["groups"]) == 8 and catalog["can_join"]
-    assert all(set(item) == {"slug", "name", "description", "joined"} for item in catalog["groups"])
+    assert len(catalog["groups"]) == 15 and catalog["can_join"]
+    assert all(set(item) == {"slug", "name", "description", "joined", "category", "conversation_starters"} for item in catalog["groups"])
+    assert len([item for item in catalog["groups"] if item["category"] == "professional"]) == 8
+    assert len([item for item in catalog["groups"] if item["category"] == "club"]) == 7
     assert not employer.get(groups).json()["can_join"]
     assert mutate(employer, "PUT", engineering).status_code == 403
     assert mutate(first, "PUT", groups + "/unknown/membership").status_code == 404
