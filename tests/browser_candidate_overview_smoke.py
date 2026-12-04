@@ -312,7 +312,8 @@ def run_overview(page):
         assert page.evaluate("""() => {
           const daily = document.querySelector(".today-daily");
           return daily && daily.scrollWidth <= daily.clientWidth + 3 &&
-            [...daily.querySelectorAll("a")].every(a => a.getBoundingClientRect().height >= 44);
+            [...daily.querySelectorAll("a")].filter(a => a.getClientRects().length > 0)
+            .every(a => a.getBoundingClientRect().height >= 44);
         }"""), f"Today links and content must remain readable at {width}px"
     page.set_viewport_size({"width": 390, "height": 844})
     mobile_section = page.locator("[data-dashboard-tab-select]")
@@ -406,6 +407,9 @@ def run_overview(page):
     expect(page.locator("[data-today-topic]")).to_have_text("Какой навык помогает вам сегодня?")
     expect(page.locator("[data-today-lesson-link]")).to_have_attribute("href","/academy/ai-basics/what-ai-does")
     expect(page.locator("[data-today-event]")).to_be_visible()
+    event_link = page.locator("[data-today-event-link]")
+    expect(event_link).to_be_visible()
+    assert event_link.bounding_box()["height"] >= 44
     expect(page.locator("[data-today-editorial-date]")).to_contain_text("04.12.2026")
     page.unroute("**/api/public/today/editorial")
     root_id = "1" * 32
