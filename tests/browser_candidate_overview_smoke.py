@@ -391,6 +391,23 @@ def run_overview(page):
     preferences.locator("button[type=submit]").click()
     expect(preferences.locator("[role=status]")).to_contain_text("Настройки удалены")
     expect(page.locator("[data-today-personal-action]")).to_be_hidden()
+    # Deterministic UI contract for an approved editorial response. Real API
+    # publication/visibility is covered by the separate SQLite/PG regressions.
+    page.route("**/api/public/today/editorial", lambda route: route.fulfill(json={
+        "day":"2026-12-04","timezone":"Europe/Moscow",
+        "article":{"title":"Материал по плану","description":"Проверка подборки","href":"/journal/kak-proverit-vakansiyu"},
+        "topic":"Какой навык помогает вам сегодня?",
+        "lesson":{"title":"Урок по плану","course":"Учебный курс","minutes":10,"href":"/academy/ai-basics/what-ai-does"},
+        "event":{"title":"Учебная встреча","event_date":"2026-12-05","event_format":"online",
+                 "organizer":"Вымышленный организатор","href":"/journal/test-event"},
+    }))
+    page.reload()
+    expect(page.locator("[data-today-article-title]")).to_have_text("Материал по плану")
+    expect(page.locator("[data-today-topic]")).to_have_text("Какой навык помогает вам сегодня?")
+    expect(page.locator("[data-today-lesson-link]")).to_have_attribute("href","/academy/ai-basics/what-ai-does")
+    expect(page.locator("[data-today-event]")).to_be_visible()
+    expect(page.locator("[data-today-editorial-date]")).to_contain_text("04.12.2026")
+    page.unroute("**/api/public/today/editorial")
     if browser_errors:
         raise AssertionError("Uncaught browser errors: " + " | ".join(browser_errors))
 

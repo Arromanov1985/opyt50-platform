@@ -95,6 +95,22 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
             _checked(client.post("/api/login", headers=XHR, json={"email": email, "password": PASSWORD}))
             _checked(client.get("/api/me"))
 
+        calendar_url = "/api/admin/editorial-calendar"
+        calendar = _checked(admin.get(calendar_url))
+        calendar_day = calendar["today"]
+        editorial_headers = {**XHR, "X-Editorial-Actor": str(_checked(admin.get("/api/me"))["user"]["id"])}
+        plan = _checked(admin.put(calendar_url+"/"+calendar_day, headers=editorial_headers,
+                     json={"expected_revision":0,"topic":"Практический вопрос дня"}))["day"]
+        assert plan["state"] == "draft" and _checked(visitor.get("/api/public/today/editorial"))["topic"] is None
+        assert admin.put(calendar_url+"/"+calendar_day, headers=editorial_headers,
+                         json={"expected_revision":0,"topic":"Другая тема"}).status_code == 409
+        approved = _checked(admin.post(calendar_url+"/"+calendar_day+"/approve",headers=editorial_headers,
+                             json={"expected_revision":plan["revision"]}))["day"]
+        assert _checked(visitor.get("/api/public/today/editorial"))["topic"] == "Практический вопрос дня"
+        _checked(admin.post(calendar_url+"/"+calendar_day+"/withdraw",headers=editorial_headers,
+                           json={"expected_revision":approved["revision"]}))
+        assert _checked(visitor.get("/api/public/today/editorial"))["topic"] is None
+
         today_url = "/api/community/today/preferences"
         today_actor = str(_checked(candidate.get("/api/me"))["user"]["id"])
         today_headers = {**XHR, "X-Community-Actor": today_actor}

@@ -35,3 +35,7 @@
 .today-personal-action p{margin:0 0 .6rem}
 .today-personal-action[hidden],.today-preferences[hidden]{display:none!important}
 @media(max-width:420px){.today-interest-actions{flex-direction:column}.today-interest-actions .btn{width:100%}}
+
+.today-editorial-date{margin:1rem 0 0;color:#52665e;font-size:1rem;line-height:1.5}
+.today-editorial-date[hidden],.today-event[hidden]{display:none!important}
+.today-event{overflow-wrap:anywhere}

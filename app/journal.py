@@ -440,5 +440,7 @@ def install_journal_routes(app: FastAPI) -> None:
     app.add_api_route("/journal/{slug}", article_http, methods=["GET"], include_in_schema=False)
     from .journal_cms import install_journal_admin_routes
     install_journal_admin_routes(app)
+    from .editorial_calendar import install_editorial_calendar
+    install_editorial_calendar(app)
     from .academy import install_academy_routes
     install_academy_routes(app)

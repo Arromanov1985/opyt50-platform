@@ -2101,6 +2101,7 @@ function todayDailyMarkup(now = new Date()) {
     '<p>Не только поиск работы. Выберите то, что интересно вам сегодня.</p></div>' +
     '<div class="today-preferences" data-today-preferences><p role="status">Загружаем настройки интересов…</p></div>' +
     '<div class="today-personal-action" data-today-personal-action hidden></div>' +
+    '<p class="today-editorial-date" data-today-editorial-date hidden></p>' +
     '<div class="today-card-grid">' +
     '<article class="today-card"><span class="today-category">ПОЛЕЗНОЕ ЧТЕНИЕ</span>' +
     '<h4 data-today-article-title>Материалы журнала</h4>' +
@@ -2110,9 +2111,9 @@ function todayDailyMarkup(now = new Date()) {
     '<h4 data-today-topic>'+esc(topic)+'</h4><p>Поделитесь своим опытом или найдите ответы других участников.</p>' +
     '<a class="btn btn-outline" href="/community/questions">Спросите опытного</a></article>' +
     '<article class="today-card"><span class="today-category">НОВЫЕ НАВЫКИ</span>' +
-    '<h4>Найдите урок для себя</h4><p>Выберите тему в Академии. Учитесь без спешки и возвращайтесь, когда удобно.</p>' +
-    '<a class="btn btn-outline" href="/academy">Открыть Академию</a></article>' +
-    '</div><div class="today-more" aria-label="Другие возможности">' +
+    '<h4 data-today-lesson-title>Найдите урок для себя</h4><p data-today-lesson-description>Выберите тему в Академии. Учитесь без спешки и возвращайтесь, когда удобно.</p>' +
+    '<a class="btn btn-outline" data-today-lesson-link href="/academy">Открыть Академию</a></article>' +
+    '</div><article class="today-event today-personal-action" data-today-event hidden><p class="today-category">АНОНС МЕРОПРИЯТИЯ</p><h4 data-today-event-title></h4><p data-today-event-description></p><a class="btn btn-outline" data-today-event-link href="/journal">Подробнее о мероприятии</a></article><div class="today-more" aria-label="Другие возможности">' +
     '<a href="/community/projects">Совместные проекты</a><a href="/community/mentoring">Наставничество</a>' +
     '<a href="/community/groups?view=clubs">Клубы по интересам</a><a href="/community/recommendations">Моя подборка</a>' +
     '</div></section>';
@@ -2124,13 +2125,13 @@ function paintTodayGoals(surface, goals) {
   const day = Number(surface.dataset.todayDay);
   const selected = Object.keys(todayGoals).filter(key => goals.includes(key));
   if (!selected.length) {
-    topic.textContent = todayDefaultTopic(day);
+    topic.textContent = surface.dataset.editorialTopic || todayDefaultTopic(day);
     action.hidden = true;
     action.replaceChildren();
     return;
   }
   const goal = todayGoals[selected[((day % selected.length) + selected.length) % selected.length]];
-  topic.textContent = goal.prompts[((Math.floor(day / selected.length) % goal.prompts.length) + goal.prompts.length) % goal.prompts.length];
+  topic.textContent = surface.dataset.editorialTopic || goal.prompts[((Math.floor(day / selected.length) % goal.prompts.length) + goal.prompts.length) % goal.prompts.length];
   action.innerHTML = '<p class="today-category">ПО ВАШИМ ИНТЕРЕСАМ · '+esc(goal.label)+'</p>'+
     '<h4>'+esc(goal.action)+'</h4><p>'+esc(goal.detail)+'</p>'+goal.button;
   action.hidden = false;
@@ -2271,6 +2272,47 @@ async function loadTodayArticle(surface) {
   // This is public editorial data, not a private cross-account payload.
   const active = () => surface.isConnected && state.user?.role === 'candidate' &&
     state.tab === 'overview' && document.querySelector('#dashboard-main .today-daily') === surface;
+  let plan = null;
+  try { plan = await api('/api/public/today/editorial', {cache:'no-store'}); }
+  catch { /* General published content stays available. */ }
+  if (!active()) return;
+  let scheduledArticle = false;
+  const journalHref = value => typeof value === 'string' && /^\/journal\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+  const lessonHref = value => typeof value === 'string' && /^\/academy\/[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+  if (plan && /^\d{4}-\d{2}-\d{2}$/.test(plan.day || '')) {
+    if (typeof plan.topic === 'string' && plan.topic.trim()) {
+      surface.dataset.editorialTopic = plan.topic;
+      surface.querySelector('[data-today-topic]').textContent = plan.topic;
+    }
+    if (journalHref(plan.article?.href) && plan.article.title) {
+      title.textContent = plan.article.title;
+      description.textContent = plan.article.description || 'Материал из журнала СТАЖНО.';
+      link.href = plan.article.href;
+      link.textContent = 'Читать материал';
+      scheduledArticle = true;
+    }
+    const lesson = plan.lesson;
+    if (lessonHref(lesson?.href) && lesson.title) {
+      surface.querySelector('[data-today-lesson-title]').textContent = lesson.title;
+      surface.querySelector('[data-today-lesson-description]').textContent = [lesson.course, lesson.minutes ? lesson.minutes + ' мин.' : ''].filter(Boolean).join(' · ');
+      const lessonLink = surface.querySelector('[data-today-lesson-link]');
+      lessonLink.href = lesson.href;
+      lessonLink.textContent = 'Перейти к уроку';
+    }
+    const event = plan.event;
+    if (journalHref(event?.href) && event.title && /^\d{4}-\d{2}-\d{2}$/.test(event.event_date || '') && event.event_date >= plan.day) {
+      surface.querySelector('[data-today-event-title]').textContent = event.title;
+      surface.querySelector('[data-today-event-description]').textContent = [event.event_date.split('-').reverse().join('.'), {online:'Онлайн',offline:'Очно',hybrid:'Гибридный формат'}[event.event_format], event.organizer].filter(Boolean).join(' · ');
+      surface.querySelector('[data-today-event-link]').href = event.href;
+      surface.querySelector('[data-today-event]').hidden = false;
+    }
+    if (plan.topic || scheduledArticle || lessonHref(lesson?.href) || !surface.querySelector('[data-today-event]').hidden) {
+      const note = surface.querySelector('[data-today-editorial-date]');
+      note.textContent = 'Редакционная подборка на ' + plan.day.split('-').reverse().join('.') + ' (по Москве)';
+      note.hidden = false;
+    }
+  }
+  if (scheduledArticle) return;
   try {
     const payload = await api('/api/public/journal/highlights', {cache:'no-store'});
     if (!active()) return;
@@ -4221,7 +4263,7 @@ function disposalPreviewMarkup(impact, review, external) {
 }
 async function renderAdmin() {
   $('#account-content').innerHTML = `<div class="admin-dashboard-stack">
-    <section class="panel"><span class="section-kicker">РЕДАКЦИЯ</span><h3>Журнал и публикации</h3><p class="muted">Управляйте статьями: черновики, предпросмотр, публикация и отзыв материала. Все действия фиксируются.</p><a class="btn btn-primary" href="/admin/journal">Открыть редактор Журнала →</a></section>
+    <section class="panel"><span class="section-kicker">РЕДАКЦИЯ</span><h3>Журнал и публикации</h3><p class="muted">Управляйте статьями: черновики, предпросмотр, публикация и отзыв материала. Все действия фиксируются.</p><div class="actions"><a class="btn btn-primary" href="/admin/journal">Открыть редактор Журнала →</a> <a class="btn btn-outline" href="/admin/editorial-calendar">Редакционный календарь</a></div></section>
     <section class="panel"><h3>Профессиональное сообщество</h3><p class="muted">Проверяйте новые профили перед публикацией и рассматривайте жалобы участников.</p><a class="btn btn-primary" href="/community/moderation">Модерация профилей и жалоб →</a></section><section class="panel"><h3>Панель управления</h3><p class="muted">Статистика работы MVP, без раскрытия персональных данных.</p><div class="stat-grid" id="admin-stats"><div class="loading">Загрузка...</div></div></section>
     <section class="panel">
       <span class="section-kicker">ПРИВЛЕЧЕНИЕ АУДИТОРИИ</span>

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Редакционный календарь — СТАЖНО</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/journal-admin.css?v=3">
+<link rel="stylesheet" href="/static/editorial-calendar.css?v=1">
+<script src="/static/editorial-calendar.js?v=1" defer></script></head>
+<body><a class="skip" href="#calendar-main">К календарю</a>
+<header class="top"><div class="wrap top-inner"><a class="logo" href="/">стажно<span>.</span>ру</a>
+<nav aria-label="Навигация редакции"><a href="/admin/journal">Редактор журнала</a><a href="/#account">Мой кабинет</a></nav></div></header>
+<main id="calendar-main" class="wrap">
+<section class="hero"><div><span class="kicker">РЕДАКЦИЯ СТАЖНО</span><h1>Редакционный календарь</h1>
+<p>Планируйте полезное наполнение «Сегодня» на 31 день. После отдельного одобрения подборка появляется в нужный день по московскому времени.</p></div></section>
+<p id="notice" role="status" aria-live="polite"></p>
+<section class="calendar-overview workspace" aria-labelledby="calendar-title"><div class="workspace-head"><div><h2 id="calendar-title">Ближайшие 31 день</h2><p id="calendar-summary" class="hint">Загружаем календарь…</p></div>
+<button type="button" class="btn subtle" id="reload-calendar">Обновить</button></div><div id="calendar-days" class="calendar-days" aria-label="Дни редакционного календаря"></div></section>
+<section class="workspace calendar-edit" aria-labelledby="edit-title"><div class="workspace-head"><h2 id="edit-title">Выберите день</h2><span id="edit-state" class="status"></span></div>
+<form id="calendar-form" autocomplete="off" hidden>
+<p id="calendar-help" class="hint">Используйте только опубликованные материалы. Изменение одобренной подборки возвращает её в черновик.</p>
+<div class="calendar-fields">
+<label>Материал журнала<select id="calendar-article"><option value="">Не выбрано</option></select></label>
+<label>Тема для разговора<textarea id="calendar-topic" maxlength="140" rows="3" placeholder="Например: какой навык вы хотели бы освоить?"></textarea><small>Редакционный вопрос, не публикация от имени участника.</small></label>
+<label>Урок Академии<select id="calendar-lesson"><option value="">Не выбран</option></select></label>
+<label>Анонс реального мероприятия<select id="calendar-event"><option value="">Не выбран</option></select><small>Доступны только опубликованные анонсы на дату показа или позднее.</small></label>
+</div>
+<div class="action-row"><button type="submit" class="btn primary" id="calendar-save">Сохранить черновик</button><button type="button" class="btn affirmative" id="calendar-approve">Одобрить подборку</button><button type="button" class="btn danger" id="calendar-withdraw">Снять одобрение</button></div>
+<p class="hint">Пустые поля допустимы. Неодобренный план не отображается. Скрытые или просроченные материалы автоматически исключаются из подборки; сам журнал и Академия не меняются.</p></form>
+</section>
+</main><footer class="wrap foot">Только редакция · Время показа: Москва · Без автоматических рассылок</footer></body></html>
