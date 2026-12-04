@@ -189,6 +189,58 @@ def test_missing_history_meta_does_not_hide_explicit_wrong_application():
     assert not provenance_complete(report)
 
 
+@pytest.mark.parametrize("value,form,literal,numeric,accepted", [
+    ("84", "decimal-string", True, True, True),
+    (84, "integer", True, True, True),
+    (84.0, "integral-float", False, True, False),
+    ("84.0", "zero-fraction-decimal-string", False, True, False),
+    (84.5, "other", False, False, False),
+    ("84.5", "other-string", False, False, False),
+    (True, "other", False, False, False),
+    (float("inf"), "other", False, False, False),
+    (float("-inf"), "other", False, False, False),
+    (float("nan"), "other", False, False, False),
+    (float(2**53), "other", False, False, False),
+    ("８４", "other-string", False, False, False),
+    ("0" * 33 + "84.0", "other-string", False, False, False),
+    ("84." + "0" * 33, "other-string", False, False, False),
+    ("084", "decimal-string", False, True, False),
+    ("99", "decimal-string", False, False, False),
+    ("123e4567-e89b-12d3-a456-426614174000", "uuid-string", False, False, False),
+    ("sensitive-fixture", "other-string", False, False, False),
+    (None, "missing", False, False, True),
+    ({"private": "sensitive-fixture"}, "other", False, False, False),
+])
+def test_identity_diagnostics_do_not_change_acceptance_or_reveal_values(value, form, literal, numeric, accepted):
+    report, _ = run({"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
+        {**DEPLOYS["deploys"][0], "app_id": value}]})})
+    diagnostics = report["deploy_identity_diagnostics"]
+    assert diagnostics == [{"id_form": form, "literal_match": literal, "decimal_equivalent": numeric,
+                            "same_id_as_first": True, "same_app_commit": True}]
+    assert provenance_complete(report) is accepted
+    output = json.dumps(diagnostics)
+    assert "sensitive-fixture" not in output and "123e4567" not in output
+    assert all(type(v) is bool for k, v in diagnostics[0].items() if k != "id_form")
+
+
+def test_diagnostics_bound_output_but_keep_conflicts_beyond_five_records():
+    rows = [DEPLOYS["deploys"][0]] * 5 + [{**DEPLOYS["deploys"][0], "app_id": "99"}]
+    report, _ = run({"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": rows})})
+    assert len(report["deploy_identity_diagnostics"]) == 5
+    assert report["deploys_app_identity_match"] is False
+    assert not provenance_complete(report)
+
+
+def test_diagnostics_distinguish_mixed_ids_and_current_commit_without_printing_them():
+    rows = [DEPLOYS["deploys"][0], {**DEPLOYS["deploys"][0], "app_id": "99", "commit_sha": "b" * 40}]
+    report, _ = run({"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": rows})})
+    first, second = report["deploy_identity_diagnostics"]
+    assert first["same_id_as_first"] and first["same_app_commit"]
+    assert not second["same_id_as_first"] and not second["same_app_commit"]
+    assert not provenance_complete(report)
+    assert "b" * 40 not in json.dumps(report["deploy_identity_diagnostics"])
+
+
 @pytest.mark.parametrize("path", [
     "/api/v1/apps/84/deploy", "/api/v1/apps/84/logs", "/api/v1/apps/84/envs",
     "/api/v1/apps/84/deploys?limit=5&other=1", "/api/v1/apps/../projects",
