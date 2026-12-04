@@ -735,13 +735,18 @@ def run_browser(browser, base, database):
         anna.locator("#circle-search button[type=submit]").click()
         expect(anna.locator("#circle-people")).to_contain_text("Борис Проекты")
         card=anna.locator("#circle-people .circle-person").filter(has_text="Борис Проекты")
-        if card.locator('[data-action="circle-follow"]').count():
-            card.locator('[data-action="circle-follow"]').click()
-            expect(card.locator('[data-action="circle-unfollow"]')).to_be_visible()
+        expect(card.locator('[data-action="circle-follow"]')).to_be_visible()
+        card.locator('[data-action="circle-follow"]').click()
+        expect(card.locator('[data-action="circle-unfollow"]')).to_be_visible()
         expect(anna.locator("#circle-follows")).to_contain_text("Борис Проекты")
         anna.set_viewport_size({"width":320,"height":740})
         assert anna.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 3")
         anna.set_viewport_size({"width":1280,"height":820})
+        anna.get_by_role("link",name="Читать публикации авторов").click()
+        expect(anna.locator("#feed-following")).to_have_value("true")
+        anna.goto(base+"/community/circle",wait_until="networkidle")
+        anna.locator("#circle-follows .circle-row").filter(has_text="Борис Проекты").locator('[data-action="circle-unfollow"]').click()
+        expect(anna.locator("#circle-follows")).not_to_contain_text("Борис Проекты")
         # Colleague recommendation: accepted relationship, offline draft,
         # separate recipient consent, independent moderation, public rendering.
         anna.goto(base + "/community/connections", wait_until="networkidle")
