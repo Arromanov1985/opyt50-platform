@@ -108,8 +108,8 @@ def release_provenance(fetch, selected_app, result):
     """Read only the uniquely selected app; never serialize a provider object.
 
     The list response can omit deployment fields, so consult the documented
-    app detail and recent deploys endpoints. Active app SHA plus a completed
-    successful deploy of that same SHA is stronger than frontend parity alone.
+    app detail and recent deploys endpoints. The documented app commit_sha is
+    the built revision; history and branch metadata supplement that evidence.
     """
     app_id = str(selected_app.get("id"))
     if not re.fullmatch(r"[1-9][0-9]{0,15}", app_id):
@@ -124,18 +124,32 @@ def release_provenance(fetch, selected_app, result):
     app_status = app.get("status")
     result["app_status"] = app_status if isinstance(app_status, str) and app_status in APP_STATUSES else None
     branch = app.get("branch_name")
-    result["app_branch_main"] = branch == "main" if isinstance(branch, str) else None
+    detail_branch_main = branch == "main" if isinstance(branch, str) else None
+    # Missing detail metadata must not erase a conflicting list response.
+    if result["app_branch_main"] is False or detail_branch_main is False:
+        result["app_branch_main"] = False
+    elif detail_branch_main is not None:
+        result["app_branch_main"] = detail_branch_main
     # Do not publish arbitrary repository strings from a provider response.
-    result["app_branch_name"] = ("main" if branch == "main" else "other") if isinstance(branch, str) else None
+    result["app_branch_name"] = (
+        ("main" if result["app_branch_main"] else "other") if result["app_branch_main"] is not None else None
+    )
     status, payload = fetch(f"/api/v1/apps/{app_id}/deploys?limit=5")
     result["deploys_http"] = status
     if status != 200:
         return
-    try:
-        rows, _ = collection(payload, "deploys")
-    except InventoryError:
+    rows = payload.get("deploys") if isinstance(payload, dict) else None
+    # This app-scoped endpoint does not need optional collection totals.
+    # Always retain an explicit identity conflict even when meta is omitted.
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         return
-    if len(rows) > 5 or any(str(row.get("app_id")) != app_id for row in rows):
+    if any(row.get("app_id") is not None and str(row["app_id"]) != app_id for row in rows):
+        result["deploys_app_identity_match"] = False
+        return
+    result["deploys_app_identity_match"] = (
+        True if rows and all(row.get("app_id") is not None for row in rows) else None
+    )
+    if len(rows) > 5:
         return
     for row in rows:
         deploy_status = row.get("status")
@@ -161,7 +175,8 @@ def inventory(fetch, explicit_project=""):
         "app_cpu_cores": None, "app_ram_mb": None,
         "app_details_http": None, "app_details_match": False,
         "app_commit_sha": None, "app_status": None, "app_branch_name": None,
-        "deploys_http": None, "recent_deploys": [], "matching_successful_deploy": False,
+        "deploys_http": None, "deploys_app_identity_match": None,
+        "recent_deploys": [], "matching_successful_deploy": False,
         "s3_http": None, "s3_resources_present": None,
         "servers_http": None, "server_resources_present": None,
     }
@@ -219,10 +234,15 @@ def complete(report):
 
 
 def provenance_complete(report):
+    # App.commit_sha is documented as the revision the app was built from.
+    # Some provider responses omit branch/history fields. They cannot replace
+    # the required active, identity-matched app SHA or the expected-SHA check.
+    # An explicitly different branch or application identity remains a blocker.
     return (
-        report["app_details_match"] and report["app_status"] == "active"
-        and report["app_branch_main"] is True and report["app_commit_sha"] is not None
-        and report["matching_successful_deploy"]
+        report["target_app_found"] and report["app_details_http"] == 200
+        and report["app_details_match"] and report["app_status"] == "active"
+        and report["app_branch_main"] is not False and commit_sha(report["app_commit_sha"]) is not None
+        and report["deploys_app_identity_match"] is not False
     )
 
 
@@ -233,19 +253,19 @@ def main():
         return 1
     expected_value = os.environ.get("EXPECTED_RELEASE_SHA", "").strip()
     expected_sha = commit_sha(expected_value)
-    if expected_value and expected_sha is None:
-        print('{"error":"invalid_expected_release_sha"}')
+    if expected_sha is None:
+        print('{"error":"missing_or_invalid_expected_release_sha"}')
         return 1
     try:
         report = inventory(lambda path: get_json(token, path), os.environ.get("PROJECT_ID", "").strip())
         # Release strings are independently validated SHAs, enums and UTC timestamps.
         # Never serialize provider response objects, unknown strings, IDs or errors.
         verified = provenance_complete(report)
-        expected_match = report["app_commit_sha"] == expected_sha if expected_sha else None
+        expected_match = report["app_commit_sha"] == expected_sha
         print(json.dumps({"complete": complete(report), "release_provenance_verified": verified,
                           "expected_release_sha": expected_sha, "expected_sha_match": expected_match,
                           **report}, separators=(",", ":")))
-        return 0 if complete(report) and verified and expected_match is not False else 1
+        return 0 if complete(report) and verified and expected_match else 1
     except Exception:
         print('{"error":"inventory_failed"}')
         return 1
