@@ -125,22 +125,10 @@ WHERE p.status='published' AND p.consent_at IS NOT NULL
 ORDER BY m.starts_at,m.id LIMIT ? OFFSET ?
 """
 
-_COUNT_SQL = """
-SELECT COUNT(*) FROM community_meeting_rsvps r
-JOIN users u ON u.id=r.user_id
-JOIN community_meetings m ON m.id=r.meeting_id
-LEFT JOIN account_controls ac ON ac.user_id=r.user_id
-WHERE r.meeting_id=? AND u.role='candidate' AND COALESCE(ac.status,'active')='active'
-AND NOT EXISTS (
-  SELECT 1 FROM privacy_rights_requests pr WHERE pr.user_id=r.user_id
-  AND pr.kind IN ('deletion','stop_processing') AND pr.status IN ('received','in_review','completed')
-)
-AND NOT EXISTS (
-  SELECT 1 FROM community_connections c WHERE c.status='blocked' AND
-  ((c.sender_id=r.user_id AND c.recipient_id=m.organizer_id) OR
-   (c.recipient_id=r.user_id AND c.sender_id=m.organizer_id))
-)
-"""
+# Restrictions affect visibility and new actions, but do not delete an RSVP.
+# Reserve its seat until withdrawal/disposal actually removes the row so that
+# restoring an account or changing a restriction cannot overbook the meeting.
+_COUNT_SQL = "SELECT COUNT(*) FROM community_meeting_rsvps WHERE meeting_id=?"
 
 
 def _future(starts_at):

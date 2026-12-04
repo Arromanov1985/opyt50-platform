@@ -1,8 +1,10 @@
 """Moderated meetings and private registration: real API lifecycle."""
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app.db import database
-from test_community import community, HEADERS, publish, mutate, connect
+from test_community import community, HEADERS, PASSWORD, publish, mutate, connect, register
 
 URL = "/api/community/meetings"
 ADMIN = "/api/admin/community/meetings"
@@ -114,9 +116,68 @@ def test_hidden_host_and_expired_meetings_are_not_visible(community):
         db.execute("UPDATE community_meetings SET starts_at=? WHERE id=?", ("2000-01-01T00:00:00.000000+00:00",draft["id"]))
     outsider=clients["outsider"]
     assert outsider.get(URL,headers=actor(outsider)).json()["entries"] == []
-    # Withdrawal of the organizer\u0027s own meeting is also a safe shutdown action.
+    # Withdrawal of the organizer's own meeting is also a safe shutdown action.
     assert mutate(host,"POST","/api/account/privacy-requests",{"kind":"stop_processing"}).status_code == 201
     assert host.post(URL,headers=h,json={**content(),"client_key":"synthetic-meeting-0002"}).status_code == 409
     assert guest.post(path+"/cancel",headers=g,json={"expected_version":approved["version"]}).status_code in (403,404)
     assert host.post(path+"/cancel",headers=h,json={"expected_version":approved["version"]}).status_code == 200
+
+
+@pytest.mark.parametrize("restriction", ["disabled", "stop_processing", "blocked"])
+def test_retained_rsvp_reserves_capacity_until_owner_withdraws(community, restriction):
+    app, clients, ids = community
+    host, guest, other, admin, newcomer = (
+        clients[key] for key in ("first", "second", "outsider", "admin", "visitor")
+    )
+    newcomer_id = register(newcomer, "capacity-newcomer@community.example.invalid")
+    h, g, o, a, n = map(actor, (host, guest, other, admin, newcomer))
+    profile = publish(clients, "first")
+    draft = host.post(URL, headers=h, json=content()).json()["meeting"]
+    path = URL + "/" + draft["id"]
+    pending = host.post(path + "/submit", headers=h, json={
+        "expected_version": draft["version"], "publish_consent": True, "safety_confirmed": True,
+    }).json()["meeting"]
+    approved = admin.patch(ADMIN + "/" + draft["id"], headers=a, json={
+        "expected_version": pending["version"], "decision": "approve",
+    }).json()["meeting"]
+    joining = {"join_consent": True, "expected_version": approved["version"]}
+    for participant, headers in ((guest, g), (other, o)):
+        assert participant.put(path + "/rsvp", headers=headers, json=joining).status_code == 200
+
+    status_path = "/api/admin/users/" + str(ids["second"]) + "/status"
+    if restriction == "disabled":
+        assert mutate(admin, "PATCH", status_path, {"status": "disabled"}).status_code == 200
+        assert guest.get("/api/me").status_code == 401
+    elif restriction == "stop_processing":
+        assert mutate(guest, "POST", "/api/account/privacy-requests", {"kind": "stop_processing"}).status_code == 201
+        assert guest.put(path + "/rsvp", headers=g, json=joining).status_code == 409
+    else:
+        publish(clients, "second")
+        connection = connect(clients, profile["public_id"], sender="second")
+        assert mutate(guest, "POST", "/api/community/connections/" + connection["id"] + "/block").status_code == 200
+        assert guest.get(URL, headers=g).json()["entries"] == []
+
+    # A retained reservation must not become a spare place for a third person.
+    assert newcomer.get(URL, headers=n).json()["entries"][0]["places_left"] == 0
+    assert newcomer.put(path + "/rsvp", headers=n, json=joining).status_code == 409
+    if restriction == "disabled":
+        assert mutate(admin, "PATCH", status_path, {"status": "active"}).status_code == 200
+        assert mutate(guest, "POST", "/api/login", {
+            "email": "second@community.example.invalid", "password": PASSWORD,
+        }).status_code == 200
+        restored = guest.put(path + "/rsvp", headers=g, json=joining)
+        assert restored.status_code == 200 and restored.json()["meeting"]["joined"]
+        assert restored.json()["meeting"]["places_left"] == 0
+
+    # Account-bound withdrawal is the operation that actually releases the seat.
+    assert guest.delete(path + "/rsvp", headers=n).status_code == 409
+    assert newcomer.put(path + "/rsvp", headers=n, json=joining).status_code == 409
+    assert guest.delete(path + "/rsvp", headers=g).status_code == 200
+    assert newcomer.get(URL, headers=n).json()["entries"][0]["places_left"] == 1
+    assert newcomer.put(path + "/rsvp", headers=n, json=joining).status_code == 200
+    with database(app.state.db_path) as db:
+        retained = db.execute(
+            "SELECT user_id FROM community_meeting_rsvps WHERE meeting_id=?", (draft["id"],),
+        ).fetchall()
+        assert {row["user_id"] for row in retained} == {ids["outsider"], newcomer_id}
 
