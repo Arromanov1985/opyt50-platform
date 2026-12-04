@@ -5817,7 +5817,7 @@ async function start() {
     }
   });
   $('#auth-start').addEventListener('change',()=>updateAuth());
-  $('[data-register]').forEach(button=>button.addEventListener('click',()=>openAuth('register',button.dataset.register,button.dataset.register==='candidate'?'work':'')));
+  $$('[data-register]').forEach(button=>button.addEventListener('click',()=>openAuth('register',button.dataset.register,button.dataset.register==='candidate'?'work':'')));
   $('#account-open').addEventListener('click',()=>{ if (mayLeaveEditor()) showDashboard(true); });
   $('#logout').addEventListener('click',async()=>{ if (!mayLeaveEditor()) return; try { await api('/api/logout',{method:'POST'}); state.user=null; state.employerWorkQueueView=null; syncEmployerMatchAccount(); $('#account-content').innerHTML=''; await reloadUser(); await loadPublicJobs(); window.scrollTo({top:0,behavior:'smooth'}); toast('Вы вышли из аккаунта.'); } catch(e) { toast(e.message,true); }});
   $('#jobs-filter').addEventListener('click',loadPublicJobs);
