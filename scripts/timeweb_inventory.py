@@ -21,6 +21,7 @@ HOST = "api.timeweb.cloud"
 APP = "opytno-production"
 PROJECT = "Общий проект"
 MAX_RESPONSE = 2 * 1024 * 1024
+UUID_PATTERN = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 APP_STATUSES = frozenset({"active", "paused", "no_paid", "deploy", "failure", "startup_error", "new", "reboot"})
 DEPLOY_STATUSES = frozenset({
     "created", "started", "preparing_environment", "cloning_code", "installing_dependencies",
@@ -105,6 +106,22 @@ def timestamp(value):
         return None
 
 
+def branch_is_main(app):
+    # App v1 documents branch_name; App v2 documents branch. A conflicting
+    # alias is negative evidence even when the other spelling says main.
+    known = [app[key] for key in ("branch_name", "branch") if isinstance(app.get(key), str)]
+    return all(value == "main" for value in known) if known else None
+
+
+def history_app_identity(value, app_id):
+    # The API permits string history IDs and currently returns UUIDs. No
+    # documented mapping attributes a UUID to the app's numeric ID: unknown
+    # must neither prove a successful deployment nor assert a foreign app.
+    if value is None or (isinstance(value, str) and UUID_PATTERN.fullmatch(value)):
+        return None
+    return (type(value) is int or isinstance(value, str)) and str(value) == app_id
+
+
 def identity_diagnostics(rows, app_id, app_sha):
     """Return only fixed enums/booleans for at most five history records.
 
@@ -127,9 +144,7 @@ def identity_diagnostics(rows, app_id, app_sha):
             form, numeric = "decimal-string", value
         elif isinstance(value, str) and re.fullmatch(r"[0-9]{1,32}\.0{1,32}", value):
             form, numeric = "zero-fraction-decimal-string", value.split(".", 1)[0]
-        elif isinstance(value, str) and re.fullmatch(
-            r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", value
-        ):
+        elif isinstance(value, str) and UUID_PATTERN.fullmatch(value):
             form = "uuid-string"
         else:
             form = "other-string" if isinstance(value, str) else "other"
@@ -162,8 +177,7 @@ def release_provenance(fetch, selected_app, result):
     result["app_commit_sha"] = commit_sha(app.get("commit_sha"))
     app_status = app.get("status")
     result["app_status"] = app_status if isinstance(app_status, str) and app_status in APP_STATUSES else None
-    branch = app.get("branch_name")
-    detail_branch_main = branch == "main" if isinstance(branch, str) else None
+    detail_branch_main = branch_is_main(app)
     # Missing detail metadata must not erase a conflicting list response.
     if result["app_branch_main"] is False or detail_branch_main is False:
         result["app_branch_main"] = False
@@ -183,15 +197,19 @@ def release_provenance(fetch, selected_app, result):
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         return
     result["deploy_identity_diagnostics"] = identity_diagnostics(rows, app_id, result["app_commit_sha"])
-    if any(row.get("app_id") is not None and str(row["app_id"]) != app_id for row in rows):
+    identities = [history_app_identity(row.get("app_id"), app_id) for row in rows]
+    if any(identity is False for identity in identities):
         result["deploys_app_identity_match"] = False
         return
     result["deploys_app_identity_match"] = (
-        True if rows and all(row.get("app_id") is not None for row in rows) else None
+        True if rows and all(identity is True for identity in identities) else None
     )
     if len(rows) > 5:
         return
-    for row in rows:
+    for row, identity in zip(rows, identities):
+        # Only attributable history may supply positive deployment evidence.
+        if identity is not True:
+            continue
         deploy_status = row.get("status")
         result["recent_deploys"].append({
             "commit_sha": commit_sha(row.get("commit_sha")),
@@ -237,8 +255,7 @@ def inventory(fetch, explicit_project=""):
         if len(matches) == 1 and total == len(rows):
             app = matches[0]
             result["target_app_found"] = True
-            branch = app.get("branch_name")
-            result["app_branch_main"] = branch == "main" if isinstance(branch, str) else None
+            result["app_branch_main"] = branch_is_main(app)
             auto = app.get("is_auto_deploy")
             result["app_auto_deploy"] = auto if type(auto) is bool else None
             config = app.get("configuration")

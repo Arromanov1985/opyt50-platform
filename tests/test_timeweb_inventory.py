@@ -12,6 +12,7 @@ APPS = {"apps": [{"name": "opytno-production", "branch_name": "main",
                   "id": 84, "envs": {"DATABASE_URL": "sensitive-fixture"}, "ip": "private"}],
         "meta": {"total": 1}}
 SHA = "a" * 40
+UUID_APP_ID = "123e4567-e89b-12d3-a456-426614174000"
 APP_DETAIL = {"app": {**APPS["apps"][0], "commit_sha": SHA, "status": "active"}}
 DEPLOYS = {"deploys": [{"app_id": "84", "id": "private", "commit_sha": SHA,
                         "status": "success", "started_at": "2026-12-04T06:01:00Z",
@@ -206,7 +207,8 @@ def test_missing_history_meta_does_not_hide_explicit_wrong_application():
     ("84." + "0" * 33, "other-string", False, False, False),
     ("084", "decimal-string", False, True, False),
     ("99", "decimal-string", False, False, False),
-    ("123e4567-e89b-12d3-a456-426614174000", "uuid-string", False, False, False),
+    (UUID_APP_ID, "uuid-string", False, False, True),
+    ("123e4567-e89b-12d3-a456-42661417400z", "other-string", False, False, False),
     ("sensitive-fixture", "other-string", False, False, False),
     (None, "missing", False, False, True),
     ({"private": "sensitive-fixture"}, "other", False, False, False),
@@ -218,13 +220,18 @@ def test_identity_diagnostics_do_not_change_acceptance_or_reveal_values(value, f
     assert diagnostics == [{"id_form": form, "literal_match": literal, "decimal_equivalent": numeric,
                             "same_id_as_first": True, "same_app_commit": True}]
     assert provenance_complete(report) is accepted
+    if form in {"uuid-string", "missing"}:
+        assert report["deploys_app_identity_match"] is None
+        assert report["recent_deploys"] == []
+        assert report["matching_successful_deploy"] is False
     output = json.dumps(diagnostics)
     assert "sensitive-fixture" not in output and "123e4567" not in output
     assert all(type(v) is bool for k, v in diagnostics[0].items() if k != "id_form")
 
 
-def test_diagnostics_bound_output_but_keep_conflicts_beyond_five_records():
-    rows = [DEPLOYS["deploys"][0]] * 5 + [{**DEPLOYS["deploys"][0], "app_id": "99"}]
+@pytest.mark.parametrize("prefix_id", ["84", UUID_APP_ID])
+def test_diagnostics_bound_output_but_keep_conflicts_beyond_five_records(prefix_id):
+    rows = [{**DEPLOYS["deploys"][0], "app_id": prefix_id}] * 5 + [{**DEPLOYS["deploys"][0], "app_id": "99"}]
     report, _ = run({"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": rows})})
     assert len(report["deploy_identity_diagnostics"]) == 5
     assert report["deploys_app_identity_match"] is False
@@ -252,8 +259,10 @@ def test_request_allowlist_rejects_unneeded_endpoints_before_using_token(path):
 
 
 @pytest.mark.parametrize("expected,exit_code", [(SHA, 0), ("b" * 40, 1)])
-def test_main_checks_expected_commit_not_just_any_successful_release(monkeypatch, capsys, expected, exit_code):
-    report, _ = run()
+@pytest.mark.parametrize("history_id", ["84", UUID_APP_ID])
+def test_main_checks_expected_commit_not_just_any_successful_release(monkeypatch, capsys, expected, exit_code, history_id):
+    report, _ = run({"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
+        {**DEPLOYS["deploys"][0], "app_id": history_id}]})})
     monkeypatch.setenv("TIMEWEB_CLOUD_TOKEN", "synthetic-token")
     monkeypatch.setenv("EXPECTED_RELEASE_SHA", expected)
     monkeypatch.setattr(timeweb_inventory, "inventory", lambda *args: report)
@@ -273,3 +282,58 @@ def test_main_requires_valid_expected_sha_before_any_api_read(monkeypatch, capsy
     monkeypatch.setattr(timeweb_inventory, "inventory", lambda *args: pytest.fail("must not call provider"))
     assert timeweb_inventory.main() == 1
     assert json.loads(capsys.readouterr().out) == {"error": "missing_or_invalid_expected_release_sha"}
+
+
+@pytest.mark.parametrize("override", [
+    {"/api/v1/apps": (403, None)},
+    {"/api/v1/apps": (200, {"apps": APPS["apps"] * 2, "meta": {"total": 2}})},
+    {"/api/v1/apps/84": (403, None)},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "id": 99}})},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "name": "other"}})},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "status": "deploy"}})},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "commit_sha": None}})},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "commit_sha": "b" * 40}})},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "branch": "other"}})},
+])
+def test_unknown_uuid_history_cannot_compensate_for_failed_primary_evidence(monkeypatch, capsys, override):
+    report, _ = run({"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
+        {**DEPLOYS["deploys"][0], "app_id": UUID_APP_ID}]}), **override})
+    assert report["matching_successful_deploy"] is False
+    monkeypatch.setenv("TIMEWEB_CLOUD_TOKEN", "synthetic-token")
+    monkeypatch.setenv("EXPECTED_RELEASE_SHA", SHA)
+    monkeypatch.setattr(timeweb_inventory, "inventory", lambda *args: report)
+    assert timeweb_inventory.main() == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert not (payload["complete"] and payload["release_provenance_verified"] and payload["expected_sha_match"])
+
+
+def test_only_attributed_numeric_history_can_confirm_a_successful_deployment():
+    uuid_row = {**DEPLOYS["deploys"][0], "app_id": UUID_APP_ID}
+    old_numeric = {**DEPLOYS["deploys"][0], "commit_sha": "b" * 40}
+    report, _ = run({"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [uuid_row, old_numeric]})})
+    assert report["deploys_app_identity_match"] is None
+    assert report["matching_successful_deploy"] is False
+    assert len(report["recent_deploys"]) == 1
+    assert report["recent_deploys"][0]["commit_sha"] == "b" * 40
+    report, _ = run({"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [uuid_row, DEPLOYS["deploys"][0]]})})
+    assert report["deploys_app_identity_match"] is None
+    assert report["matching_successful_deploy"] is True
+
+
+@pytest.mark.parametrize("list_aliases,detail_aliases,main", [
+    ({"branch": "main"}, {"branch": "main"}, True),
+    ({"branch": "main"}, {}, True),
+    ({}, {"branch": "main"}, True),
+    ({"branch_name": "main", "branch": "other"}, {"branch": "main"}, False),
+    ({"branch": "other"}, {"branch_name": "main"}, False),
+    ({"branch_name": "main"}, {"branch_name": "main", "branch": "other"}, False),
+    ({"branch": "main"}, {"branch_name": "other", "branch": "main"}, False),
+    ({"branch": "other"}, {}, False),
+])
+def test_documented_branch_aliases_preserve_any_explicit_conflict(list_aliases, detail_aliases, main):
+    app = {k: v for k, v in APPS["apps"][0].items() if k != "branch_name"}
+    detail = {k: v for k, v in APP_DETAIL["app"].items() if k != "branch_name"}
+    report, _ = run({"/api/v1/apps": (200, {"apps": [{**app, **list_aliases}], "meta": {"total": 1}}),
+                     "/api/v1/apps/84": (200, {"app": {**detail, **detail_aliases}})})
+    assert report["app_branch_main"] is main
+    assert provenance_complete(report) is main
