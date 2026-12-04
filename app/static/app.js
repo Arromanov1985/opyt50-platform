@@ -1410,7 +1410,7 @@ function tabsMarkup(items, heading, subtitle) {
     <span class="section-kicker dashboard-menu-kicker">${esc(heading)}</span>
     <label class="dashboard-mobile-switch"><span>Раздел кабинета</span><select data-dashboard-tab-select aria-label="Раздел личного кабинета">${items.map(t => `<option value="${esc(t.id)}" ${state.tab === t.id ? 'selected' : ''} data-base-label="${esc(t.label)}">${esc(t.label)}${actionCountForTab(t.id) ? ' · '+actionCountForTab(t.id) : ''}</option>`).join('')}</select></label>
     <nav class="dashboard-tabs" aria-label="Разделы личного кабинета">${items.map(t => `<button type="button" data-tab="${esc(t.id)}" class="${state.tab === t.id ? 'active' : ''}"><span class="dashboard-tab-icon" aria-hidden="true">${icons[t.id]||'•'}</span><span>${esc(t.label)}</span><span class="dashboard-action-count" data-action-count-for="${esc(t.id)}" ${actionCountForTab(t.id) ? '' : 'hidden'} aria-label="Требует действия: ${actionCountForTab(t.id)}">${actionCountForTab(t.id) || ''}</span></button>`).join('')}</nav>
-    <div class="dashboard-side-note"><span>Профессиональное сообщество</span><small><a href="/community">Участники и обмен опытом</a></small><small><a href="/community/connections" data-community-attention-link>Мои профессиональные связи</a></small>${state.user?.role === 'candidate' ? '<small><a href="/community/profile">Мой публичный профиль</a></small>' : ''}</div><div class="dashboard-side-note"><span>Приватность</span><small>Контакты открываются только в сценарии знакомства.</small></div>
+    <div class="dashboard-side-note"><span>Профессиональное сообщество</span><small><a href="/community">Участники и обмен опытом</a></small><small><a href="/community/connections" data-community-attention-link>Мои профессиональные связи</a></small>${state.user?.role === 'candidate' ? '<small><a href="/community/circle">Мой круг</a></small><small><a href="/community/profile">Мой публичный профиль</a></small>' : ''}</div><div class="dashboard-side-note"><span>Приватность</span><small>Контакты открываются только в сценарии знакомства.</small></div>
   </aside>`;
 }
 function candidateProfileHealth(profile = {}) {
@@ -2116,7 +2116,7 @@ function todayEntryPathsMarkup() {
     '<p>Выберите любое направление. Резюме нужно только для поиска работы и откликов.</p>'+
     '<div class="today-path-grid">'+
     '<article><h4>Работать и зарабатывать</h4><p>Вакансии, подработка и профессиональные проекты.</p><button class="btn btn-primary" type="button" data-tab="offers">К вакансиям</button><a href="/community/projects">Совместные проекты</a></article>'+
-    '<article><h4>Общаться и делиться опытом</h4><p>Клубы по интересам, вопросы и знакомства.</p><a class="btn btn-primary" href="/community/groups?view=clubs">К клубам</a><a href="/community/profile">Представиться сообществу</a></article>'+
+    '<article><h4>Общаться и делиться опытом</h4><p>Клубы по интересам, вопросы и знакомства.</p><a class="btn btn-primary" href="/community/circle">Мой круг</a><a href="/community/groups?view=clubs">К клубам</a><a href="/community/profile">Представиться сообществу</a></article>'+
     '<article><h4>Учиться и развиваться</h4><p>Бесплатные уроки и полезное чтение в удобном темпе.</p><a class="btn btn-primary" href="/academy">К обучению</a><a href="/journal">Читать журнал</a></article>'+
     '</div></section>';
 }

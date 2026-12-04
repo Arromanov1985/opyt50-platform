@@ -512,3 +512,6 @@ def install_feed_routes(app, community_user, throttle, get_connection, allowed, 
 
     from .today_activity import install_today_activity
     install_today_activity(app, community_user, get_connection, reader, allowed)
+
+    from .community_circle import install_circle_routes
+    install_circle_routes(app, community_user, get_connection, reader, allowed)

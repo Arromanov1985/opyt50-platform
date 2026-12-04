@@ -217,3 +217,22 @@ body[data-community-page="groups"] .connections-toolbar>label{max-width:100%;min
 .club-topic h3{font-size:1.15em;line-height:1.45;margin-bottom:.5rem}
 .club-topic .button{min-height:48px;max-width:100%;white-space:normal}
 @media(max-width:480px){body[data-community-page="groups"] .connections-toolbar>label{width:100%}.club-topic .button{width:100%}}
+
+body[data-community-page="circle"] #community-content{font-size:1.0625em;overflow-wrap:anywhere}
+.circle-header{flex-wrap:wrap}
+.circle-search-panel{margin-bottom:20px}
+.circle-search{display:grid;grid-template-columns:1.4fr 1fr auto;align-items:end;gap:12px}
+.circle-search label{min-width:0;display:grid;gap:8px}
+.circle-search input{font-weight:400}
+.circle-grid,.circle-people-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.circle-people-grid{margin-top:16px}
+.circle-person{border:1px solid var(--line);border-radius:12px;padding:18px;min-width:0}
+.circle-row{padding:14px 0;border-top:1px solid var(--line);display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.circle-row h3,.circle-person h3{margin:0 0 6px}
+.circle-row .help,.circle-person .help{margin:0 0 8px}
+.circle-links{display:grid;gap:10px}
+.circle-text-link{display:flex;align-items:center;min-height:44px;margin-top:8px}
+#circle-private .button,.circle-header .button{min-height:48px;max-width:100%;white-space:normal}
+#circle-private .pager{gap:8px;flex-wrap:wrap}
+#circle-people>.help{margin:16px 0 0}
+@media(max-width:700px){.circle-search,.circle-grid,.circle-people-grid{grid-template-columns:minmax(0,1fr)}.circle-row>.button{width:100%}}
