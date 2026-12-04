@@ -95,6 +95,19 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
             _checked(client.post("/api/login", headers=XHR, json={"email": email, "password": PASSWORD}))
             _checked(client.get("/api/me"))
 
+        today_url = "/api/community/today/preferences"
+        today_actor = str(_checked(candidate.get("/api/me"))["user"]["id"])
+        today_headers = {**XHR, "X-Community-Actor": today_actor}
+        assert _checked(candidate.get(today_url, headers=today_headers))["settings"]["goals"] == []
+        today = _checked(candidate.put(today_url, headers=today_headers,
+                         json={"goals": ["mentoring", "learning"], "expected_revision": None}))["settings"]
+        assert today["goals"] == ["learning", "mentoring"]
+        assert candidate.put(today_url, headers=today_headers,
+                             json={"goals": ["income"], "expected_revision": None}).status_code == 409
+        assert _checked(candidate.get("/api/account/data-export"))["sections"]["my_today_preferences"][0]["goals"] == today["goals"]
+        assert _checked(candidate.put(today_url, headers=today_headers,
+                         json={"goals": [], "expected_revision": today["revision"]}))["settings"]["revision"] is None
+
         task_url = "/api/community/employer-tasks"
         employer_actor = str(_checked(employer.get("/api/me"))["user"]["id"])
         task_headers = {**XHR, "X-Community-Actor": employer_actor}

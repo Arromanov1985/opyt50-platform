@@ -61,6 +61,7 @@ COMMON_COUNTS = (
         WHERE root.author_id=? AND reply.author_id<>root.author_id""", "id"),
     ("community_saved_entries", "SELECT COUNT(*) FROM community_saved_entries WHERE user_id=?", "id"),
     ("community_discovery_preferences", "SELECT COUNT(*) FROM community_discovery_preferences WHERE user_id=?", "id"),
+    ("community_today_preferences", "SELECT COUNT(*) FROM community_today_preferences WHERE user_id=?", "id"),
     ("community_saved_entries_affected", """SELECT COUNT(*) FROM community_saved_entries s
         JOIN community_feed_entries f ON f.id=s.entry_id WHERE f.author_id=? AND f.author_id<>s.user_id""", "id"),
     ("community_feed_follows", "SELECT COUNT(*) FROM community_feed_follows WHERE follower_id=?", "id"),
