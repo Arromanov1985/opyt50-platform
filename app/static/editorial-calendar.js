@@ -67,15 +67,18 @@
     $('edit-title').setAttribute('tabindex','-1');$('edit-title').focus();
   }
   async function refresh(force=false){
-    if(state.busy&&!force)return;
+    if(state.busy)return;
     if(state.dirty&&!force&&!window.confirm('Обновить календарь и потерять несохранённые изменения?'))return;
-    const me=await api('/api/me');
-    if(me.user?.role!=='admin'||(state.actor!==null&&state.actor!==me.user.id))throw new Error('Аккаунт изменился. Откройте редакцию заново.');
-    state.actor=me.user.id;
-    const data=await api(root);
-    state.data=data;
-    if(!data.days.some(day=>day.day===state.selected))state.selected=data.today;
-    showDay();
+    state.busy=true;updateButtons();
+    try{
+      const me=await api('/api/me');
+      if(me.user?.role!=='admin'||(state.actor!==null&&state.actor!==me.user.id))throw new Error('Аккаунт изменился. Откройте редакцию заново.');
+      state.actor=me.user.id;
+      const data=await api(root);
+      state.data=data;
+      if(!data.days.some(day=>day.day===state.selected))state.selected=data.today;
+      showDay();
+    }finally{state.busy=false;updateButtons();}
   }
   function applySaved(saved){
     const index=state.data.days.findIndex(day=>day.day===saved.day);
