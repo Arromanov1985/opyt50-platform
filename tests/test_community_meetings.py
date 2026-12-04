@@ -85,6 +85,10 @@ def test_meeting_lifecycle_and_private_rsvp(community):
     assert unavailable == {"id":draft["id"],"unavailable":True,"joined":True,"status":"cancelled"}
     assert mutate(other,"POST","/api/account/privacy-requests",{"kind":"stop_processing"}).status_code == 201
     assert other.get(URL,headers=o).status_code == 403
+    # Restriction still blocks new activity; safe withdrawal requires the actual actor.
+    assert other.put(path+"/rsvp",headers=o,json={"join_consent":True,"expected_version":version}).status_code == 409
+    assert other.delete(path+"/rsvp",headers=g).status_code == 409
+    assert other.delete(path+"/rsvp",headers=o).status_code == 200
     assert other.delete(path+"/rsvp",headers=o).status_code == 200
     with database(app.state.db_path) as db:
         assert db.execute("SELECT COUNT(*) FROM community_meeting_rsvps").fetchone()[0] == 0
@@ -110,3 +114,9 @@ def test_hidden_host_and_expired_meetings_are_not_visible(community):
         db.execute("UPDATE community_meetings SET starts_at=? WHERE id=?", ("2000-01-01T00:00:00.000000+00:00",draft["id"]))
     outsider=clients["outsider"]
     assert outsider.get(URL,headers=actor(outsider)).json()["entries"] == []
+    # Withdrawal of the organizer\u0027s own meeting is also a safe shutdown action.
+    assert mutate(host,"POST","/api/account/privacy-requests",{"kind":"stop_processing"}).status_code == 201
+    assert host.post(URL,headers=h,json={**content(),"client_key":"synthetic-meeting-0002"}).status_code == 409
+    assert guest.post(path+"/cancel",headers=g,json={"expected_version":approved["version"]}).status_code in (403,404)
+    assert host.post(path+"/cancel",headers=h,json={"expected_version":approved["version"]}).status_code == 200
+
