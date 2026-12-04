@@ -1,4 +1,8 @@
-from scripts.timeweb_inventory import inventory, complete
+import pytest
+import json
+
+from scripts.timeweb_inventory import inventory, complete, provenance_complete, get_json, InventoryError
+from scripts import timeweb_inventory
 
 
 PROJECTS = {"projects": [{"name": "Общий проект", "id": 17, "description": "private"}],
@@ -7,12 +11,20 @@ APPS = {"apps": [{"name": "opytno-production", "branch_name": "main",
                   "is_auto_deploy": True, "configuration": {"cpu": 2, "ram": 2048},
                   "id": 84, "envs": {"DATABASE_URL": "sensitive-fixture"}, "ip": "private"}],
         "meta": {"total": 1}}
+SHA = "a" * 40
+APP_DETAIL = {"app": {**APPS["apps"][0], "commit_sha": SHA, "status": "active"}}
+DEPLOYS = {"deploys": [{"app_id": "84", "id": "private", "commit_sha": SHA,
+                        "status": "success", "started_at": "2026-12-04T06:01:00Z",
+                        "ended_at": "2026-12-04T06:02:00Z", "commit_msg": "sensitive-fixture"}],
+           "meta": {"total": 1}}
 
 
 def run(overrides=None, explicit=""):
     responses = {
         "/api/v1/projects": (200, PROJECTS),
         "/api/v1/apps": (200, APPS),
+        "/api/v1/apps/84": (200, APP_DETAIL),
+        "/api/v1/apps/84/deploys?limit=5": (200, DEPLOYS),
         "/api/v1/projects/17/resources/buckets": (200, {"buckets": [], "meta": {"total": 0}}),
         "/api/v1/projects/17/resources/servers": (200, {"servers": [{"name": "private", "ip": "private"}],
                                                           "meta": {"total": 1}}),
@@ -35,9 +47,15 @@ def test_scoped_inventory_does_not_emit_sensitive_fields():
     assert report["s3_resources_present"] is False
     assert report["server_resources_present"] is True
     assert calls == ["/api/v1/projects", "/api/v1/apps",
+                     "/api/v1/apps/84", "/api/v1/apps/84/deploys?limit=5",
                      "/api/v1/projects/17/resources/buckets",
                      "/api/v1/projects/17/resources/servers"]
     assert "private" not in str(report) and "sensitive-fixture" not in str(report)
+    assert provenance_complete(report)
+    assert report["app_commit_sha"] == SHA
+    assert report["app_status"] == "active"
+    assert report["app_branch_name"] == "main"
+    assert report["recent_deploys"][0]["ended_at"] == "2026-12-04T06:02:00+00:00"
 
 
 def test_permission_denial_is_unknown_not_absence():
@@ -71,7 +89,8 @@ def test_invalid_resource_schema_is_unknown():
 def test_unsupported_app_fields_are_not_printed():
     app = {**APPS["apps"][0], "configuration": {"cpu": "private", "ram": True},
            "is_auto_deploy": "private", "branch_name": 42}
-    report, _ = run({"/api/v1/apps": (200, {"apps": [app], "meta": {"total": 1}})})
+    report, _ = run({"/api/v1/apps": (200, {"apps": [app], "meta": {"total": 1}}),
+                     "/api/v1/apps/84": (200, {"app": app})})
     assert complete(report)
     assert all(report[key] is None for key in
                ("app_cpu_cores", "app_ram_mb", "app_auto_deploy", "app_branch_main"))
@@ -86,3 +105,67 @@ def test_app_access_denial_does_not_hide_project_inventory():
     assert report["s3_resources_present"] is False
     assert report["server_resources_present"] is True
     assert len(calls) == 4
+
+
+@pytest.mark.parametrize("override", [
+    {"/api/v1/apps/84": (403, None)},
+    {"/api/v1/apps/84/deploys?limit=5": (403, None)},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "status": "deploy"}})},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "commit_sha": "b" * 40}})},
+    {"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
+        {**DEPLOYS["deploys"][0], "status": "failure"}], "meta": {"total": 1}})},
+    {"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
+        {**DEPLOYS["deploys"][0], "ended_at": None}], "meta": {"total": 1}})},
+    {"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
+        {**DEPLOYS["deploys"][0], "app_id": "99"}], "meta": {"total": 1}})},
+])
+def test_missing_or_conflicting_deployment_evidence_never_confirms_release(override):
+    report, _ = run(override)
+    assert complete(report)  # Infrastructure access does not prove deployment provenance.
+    assert not provenance_complete(report)
+
+
+def test_provenance_fields_cannot_echo_unvalidated_provider_values():
+    app = {**APP_DETAIL["app"], "commit_sha": "sensitive-fixture",
+           "status": "private", "branch_name": "sensitive-fixture"}
+    deploy = {**DEPLOYS["deploys"][0], "commit_sha": "sensitive-fixture",
+              "status": "private", "started_at": "sensitive-fixture",
+              "ended_at": "2026-99-99T06:02:00Z"}
+    report, _ = run({"/api/v1/apps/84": (200, {"app": app}),
+                     "/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [deploy], "meta": {"total": 1}})})
+    assert not provenance_complete(report)
+    assert report["app_branch_name"] == "other"
+    assert all(value is None for value in report["recent_deploys"][0].values())
+    assert "private" not in str(report) and "sensitive-fixture" not in str(report)
+
+
+def test_mismatched_application_detail_stops_further_application_reads():
+    report, calls = run({"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "name": "other"}})})
+    assert not provenance_complete(report)
+    assert "/api/v1/apps/84/deploys?limit=5" not in calls
+    assert report["app_commit_sha"] is None
+
+
+@pytest.mark.parametrize("path", [
+    "/api/v1/apps/84/deploy", "/api/v1/apps/84/logs", "/api/v1/apps/84/envs",
+    "/api/v1/apps/84/deploys?limit=5&other=1", "/api/v1/apps/../projects",
+    "https://example.invalid/api/v1/apps", "/api/v1/projects/99",
+])
+def test_request_allowlist_rejects_unneeded_endpoints_before_using_token(path):
+    with pytest.raises(InventoryError):
+        get_json("synthetic-token", path)
+
+
+@pytest.mark.parametrize("expected,exit_code", [(SHA, 0), ("b" * 40, 1)])
+def test_main_checks_expected_commit_not_just_any_successful_release(monkeypatch, capsys, expected, exit_code):
+    report, _ = run()
+    monkeypatch.setenv("TIMEWEB_CLOUD_TOKEN", "synthetic-token")
+    monkeypatch.setenv("EXPECTED_RELEASE_SHA", expected)
+    monkeypatch.setattr(timeweb_inventory, "inventory", lambda *args: report)
+    assert timeweb_inventory.main() == exit_code
+    output = capsys.readouterr().out
+    assert "synthetic-token" not in output
+    payload = json.loads(output)
+    assert payload["release_provenance_verified"] is True
+    assert payload["expected_release_sha"] == expected
+    assert payload["expected_sha_match"] is (exit_code == 0)
