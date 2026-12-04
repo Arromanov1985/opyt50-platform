@@ -963,7 +963,7 @@ async function loadPublicJobs() {
 function publicSignupClosed() {
   return document.querySelector('meta[name="prelaunch-signup-closed"]')?.content === 'yes';
 }
-function openAuth(mode = 'register', role = 'candidate') {
+function openAuth(mode = 'register', role = 'candidate', start = '') {
   if (mode === 'register' && publicSignupClosed()) {
     toast('Регистрация временно закрыта до утверждения юридических документов.', true);
     return;
@@ -972,6 +972,7 @@ function openAuth(mode = 'register', role = 'candidate') {
   state.role = role;
   resetMfaState();
   $('#auth-form').reset();
+  if (['work','communication','learning'].includes(start)) $('#auth-start').value = start;
   updateAuth();
   $('#auth-dialog').showModal();
   (mode === 'register' ? $('#auth-name') : $('#auth-email')).focus();
@@ -1028,13 +1029,15 @@ function updateAuth() {
     return;
   }
   $('#auth-kicker').textContent = reg ? 'РЕГИСТРАЦИЯ' : 'ВХОД';
-  $('#auth-title').textContent = reg ? (employer ? 'Аккаунт работодателя' : 'Создать профиль') : 'Войти в аккаунт';
+  $('#auth-title').textContent = reg ? (employer ? 'Аккаунт работодателя' : 'Создать личный аккаунт') : 'Войти в аккаунт';
   $('#auth-intro').textContent = reg
     ? (employer
       ? 'Создайте аккаунт компании. Первую вакансию можно разместить сразу после регистрации.'
-      : 'Создайте простой аккаунт. Профессию, опыт и условия поиска добавите следующим шагом.')
+      : 'Один аккаунт для работы, общения и обучения. Заполнять резюме для клубов или Академии не нужно.')
     : 'Введите email и пароль. После входа откроется ваш рабочий кабинет.';
   $('#signup-role').classList.toggle('hidden', !reg);
+  const pendingVacancy = Number.isSafeInteger(Number(state.pendingApplicationVacancyId)) && Number(state.pendingApplicationVacancyId) > 0;
+  $('#auth-start-row').classList.toggle('hidden', !reg || employer || pendingVacancy);
   $('#auth-name-row').classList.toggle('hidden', !reg);
   $('#auth-company-row').classList.toggle('hidden', !(reg && employer));
   $('#password-hint').classList.toggle('hidden', !reg);
@@ -1052,17 +1055,23 @@ function updateAuth() {
   $('#auth-password').autocomplete = reg ? 'new-password' : 'current-password';
   const passwordToggle = $('#password-toggle');
   if (passwordToggle) { passwordToggle.textContent = 'Показать'; passwordToggle.setAttribute('aria-pressed','false'); }
-  $('#auth-submit').textContent = reg ? (employer ? 'Создать аккаунт компании →' : 'Создать профиль →') : 'Войти →';
+  $('#auth-submit').textContent = reg ? (employer ? 'Создать аккаунт компании →' : 'Создать аккаунт →') : 'Войти →';
   $('#auth-guidance').textContent = reg
     ? (employer
       ? 'Нужны только имя, компания, email и пароль. Первую вакансию сможете создать сразу после регистрации.'
-      : 'Нужны только имя, email и пароль. Профессию, навыки и условия поиска добавите следующим шагом.')
+      : 'Нужны только имя, email и пароль. Профессию, навыки и условия поиска заполните, только если захотите искать работу.')
     : 'Если не помните пароль, воспользуйтесь восстановлением доступа.';
   if (reg) {
-    $('#auth-route-title').textContent = employer ? 'Как начнётся работа' : 'Как начнётся поиск';
+    const start = pendingVacancy ? 'work' : $('#auth-start').value;
+    $('#auth-route-title').textContent = employer ? 'Как начнётся работа' : 'Что будет после регистрации';
+    const paths = {
+      work:'<span><i>1</i>Аккаунт</span><span><i>2</i>Профиль для работы</span><span><i>3</i>Вакансии</span>',
+      communication:'<span><i>1</i>Аккаунт</span><span><i>2</i>Клубы</span><span><i>3</i>Общение по желанию</span>',
+      learning:'<span><i>1</i>Аккаунт</span><span><i>2</i>Академия</span><span><i>3</i>Первый урок</span>'
+    };
     $('#auth-route-steps').innerHTML = employer
       ? '<span><i>1</i>Аккаунт</span><span><i>2</i>Вакансия</span><span><i>3</i>Кандидаты</span>'
-      : '<span><i>1</i>Аккаунт</span><span><i>2</i>Короткий профиль</span><span><i>3</i>Отклик</span>';
+      : paths[start] || '<span><i>1</i>Аккаунт</span><span><i>2</i>Сегодня</span><span><i>3</i>Ваш выбор</span>';
   }
   const message = $('#auth-message'); if (message) message.textContent = '';
   document.querySelectorAll('.role-btn').forEach(b => { const active = b.dataset.role === state.role; b.classList.toggle('active', active); b.setAttribute('aria-pressed', String(active)); });
@@ -1161,10 +1170,13 @@ async function submitAuth(event) {
       body.terms_version = document.querySelector('meta[name="legal-terms-version"]')?.content || '';
     }
   }
+  const registering = state.mode === 'register';
+  const registrationStart = registering && state.role === 'candidate'
+    ? (Number(state.pendingApplicationVacancyId) > 0 ? 'work' : $('#auth-start').value) : '';
   const btn = $('#auth-submit'); btn.disabled = true;
   if (message) message.textContent = '';
   try {
-    const data = await api(state.mode === 'register' ? '/api/register' : '/api/login', {method:'POST', body:JSON.stringify(body)});
+    const data = await api(registering ? '/api/register' : '/api/login', {method:'POST', body:JSON.stringify(body)});
     if (data.mfa_required) {
       state.mfaChallenge = data.challenge_id;
       state.mfaMethod = data.mfa_method || 'email';
@@ -1178,9 +1190,15 @@ async function submitAuth(event) {
       return;
     }
     $('#auth-dialog').close(); state.user = data.user;
-    state.tab = state.mode === 'register'
-      ? (data.user.role === 'candidate' ? 'profile' : data.user.role === 'employer' ? 'create' : 'overview')
+    state.tab = registering
+      ? (data.user.role === 'candidate' && registrationStart === 'work' ? 'profile' : data.user.role === 'employer' ? 'create' : 'overview')
       : 'overview';
+    // A choice of interests is not a role, consent, publication or hiring action.
+    // Only the first destination changes; the authenticated account is the same.
+    if (registering && data.user.role === 'candidate') {
+      const firstDestination = {communication:'/community/groups?view=clubs', learning:'/academy'}[registrationStart];
+      if (firstDestination) { window.location.assign(firstDestination); return; }
+    }
     await showDashboard(true);
     // Public cards are role-dependent too. Refresh before reopening the
     // chosen vacancy so guest actions never survive a successful login.
@@ -1188,13 +1206,13 @@ async function submitAuth(event) {
     // Resume only the chosen vacancy after login, never submit an application
     // without a new explicit click. Newly registered candidates finish their
     // short profile first; profile save resumes the same vacancy below.
-    if (data.user.role === 'candidate' && state.mode === 'login') {
+    if (data.user.role === 'candidate' && !registering) {
       resumePendingApplicationVacancy();
     } else if (data.user.role !== 'candidate') {
       state.pendingApplicationVacancyId = null;
     }
-    toast(state.mode === 'register'
-      ? (data.user.role === 'candidate' ? 'Аккаунт создан. Заполните короткий профиль.' : data.user.role === 'employer' ? 'Аккаунт создан. Можно разместить первую вакансию.' : 'Аккаунт создан.')
+    toast(registering
+      ? (data.user.role === 'candidate' ? (registrationStart === 'work' ? 'Аккаунт создан. Заполните профиль для поиска работы.' : 'Аккаунт создан. Выберите то, что вам интересно.') : data.user.role === 'employer' ? 'Аккаунт создан. Можно разместить первую вакансию.' : 'Аккаунт создан.')
       : 'Вы вошли в аккаунт.');
   } catch(e) {
     showError(e.message || 'Не удалось выполнить вход. Проверьте данные и попробуйте ещё раз.');
@@ -1386,7 +1404,7 @@ function tabsMarkup(items, heading, subtitle) {
     overview:'⌂',profile:'●',offers:'↗',invitations:'✉',favorites:'♡',
     applications:'✓',changes:'↻',email:'@',vacancies:'▤',create:'＋',edit:'✎',company:'◆',security:'🔒'
   };
-  const roleLabel = state.user?.role === 'employer' ? 'Работодатель' : state.user?.role === 'candidate' ? 'Соискатель' : 'Администратор';
+  const roleLabel = state.user?.role === 'employer' ? 'Работодатель' : state.user?.role === 'candidate' ? 'Участник' : 'Администратор';
   return `<aside class="panel side-panel">
     <div class="dashboard-identity"><span class="dashboard-avatar" aria-hidden="true">${esc((state.user?.name||roleLabel).trim().charAt(0).toUpperCase())}</span><div><span>${esc(roleLabel)}</span><strong>${esc(subtitle)}</strong></div></div>
     <span class="section-kicker dashboard-menu-kicker">${esc(heading)}</span>
@@ -2093,6 +2111,15 @@ function todayHeaderMarkup(now = new Date()) {
     '<p class="today-date">'+esc(date)+'</p><h3 id="today-heading-title">Сегодня</h3>' +
     '<p>Посмотрите важные обновления, выберите интересное занятие или сделайте следующий шаг в своём темпе.</p></section>';
 }
+function todayEntryPathsMarkup() {
+  return '<section class="panel today-paths" aria-labelledby="today-paths-title"><h3 id="today-paths-title">Что вам хочется сегодня?</h3>'+
+    '<p>Выберите любое направление. Резюме нужно только для поиска работы и откликов.</p>'+
+    '<div class="today-path-grid">'+
+    '<article><h4>Работать и зарабатывать</h4><p>Вакансии, подработка и профессиональные проекты.</p><button class="btn btn-primary" type="button" data-tab="offers">К вакансиям</button><a href="/community/projects">Совместные проекты</a></article>'+
+    '<article><h4>Общаться и делиться опытом</h4><p>Клубы по интересам, вопросы и знакомства.</p><a class="btn btn-primary" href="/community/groups?view=clubs">К клубам</a><a href="/community/profile">Представиться сообществу</a></article>'+
+    '<article><h4>Учиться и развиваться</h4><p>Бесплатные уроки и полезное чтение в удобном темпе.</p><a class="btn btn-primary" href="/academy">К обучению</a><a href="/journal">Читать журнал</a></article>'+
+    '</div></section>';
+}
 function todayDailyMarkup(now = new Date()) {
   const day = todayDateKey(now);
   const topic = todayDefaultTopic(day);
@@ -2467,7 +2494,7 @@ async function loadTodayArticle(surface) {
 async function renderCandidate() {
   const nav = [{id:'overview',label:'Сегодня'},{id:'profile',label:'Мой профиль'},{id:'offers',label:'Подходящие вакансии'},{id:'applications',label:'Отклики'},{id:'invitations',label:'Знакомства'},{id:'favorites',label:'Сохранённые'},{id:'changes',label:'Изменения'},{id:'email',label:'Email и доступ'},{id:'security',label:'Безопасность'}];
   if (!nav.some(t => t.id === state.tab)) state.tab = 'overview';
-  $('#account-content').innerHTML = `<div class="dashboard-grid">${tabsMarkup(nav,'ДЛЯ СОИСКАТЕЛЯ','Ваша карьера')}<div id="dashboard-main"><div class="loading">Загрузка...</div></div></div>`;
+  $('#account-content').innerHTML = `<div class="dashboard-grid">${tabsMarkup(nav,'ЛИЧНЫЙ КАБИНЕТ','Ваши возможности')}<div id="dashboard-main"><div class="loading">Загрузка...</div></div></div>`;
   const target = $('#dashboard-main');
   try {
     if (state.tab === 'overview') {
@@ -2505,6 +2532,13 @@ async function renderCandidate() {
       const activeApplications = activeApplicationsList.length;
       const unreadChanges = Number(updatesResult.unread_count || 0);
       const emailVerified = Boolean(emailResult.email_verified);
+      // A new personal account need not start a job search. Do not treat
+      // optional hiring details as overdue tasks unless the user has begun
+      // that flow or already has real hiring history.
+      const hiringProfile = state.user.profile || {};
+      const hasHiringContext = Boolean(String(hiringProfile.profession || '').trim() ||
+        String(hiringProfile.city || '').trim() || applications.length || invitations.length ||
+        favorites.length || unreadChanges || jobs.length);
       let nextTitle = 'Посмотрите подходящие вакансии';
       let nextText = 'Профиль уже может участвовать в подборе. Проверьте новые рекомендации.';
       let nextAction = '<button class="btn btn-primary" data-tab="offers">Открыть рекомендации →</button>';
@@ -2523,6 +2557,10 @@ async function renderCandidate() {
         nextTitle = 'Подтвердите email';
         nextText = 'Это защитит доступ к аккаунту и поможет надёжно получать сервисные уведомления.';
         nextAction = '<button class="btn btn-primary" data-tab="email">Подтвердить email →</button>';
+      } else if (!hasHiringContext) {
+        nextTitle = 'Выберите то, что вам интересно';
+        nextText = 'Можно начать с общения или обучения. Профиль для поиска работы заполните, когда он понадобится.';
+        nextAction = '<a class="btn btn-primary" href="#today-paths-title">Выбрать направление</a>';
       } else if (!readiness.ready) {
         nextTitle = readiness.title;
         nextText = readiness.description;
@@ -2562,7 +2600,7 @@ async function renderCandidate() {
         description: 'Для восстановления доступа и получения важных уведомлений.',
         action: '<button class="btn btn-outline btn-tiny" data-tab="email">К подтверждению</button>'
       });
-      if (!readiness.ready) candidateTasks.push({
+      if (hasHiringContext && !readiness.ready) candidateTasks.push({
         title: readiness.title,
         description: readiness.description,
         action: `<button class="btn btn-outline btn-tiny" data-action="open-candidate-profile" data-profile-field="${esc(readiness.nextField)}">${readiness.active ? 'Дополнить профиль' : 'Настроить подбор'}</button>`
@@ -2584,6 +2622,13 @@ async function renderCandidate() {
       });
       // An optional biography must never replace the primary action: find work.
       // Only suggest enrichment when there is no pending decision or other task.
+      if (!candidateTasks.length && !hasHiringContext) {
+        candidateTasks.push({
+          title:'Выбрать интересное занятие',
+          description:'Общайтесь в клубах, читайте журнал или начните обучение. Вы не обязаны искать работу.',
+          action:'<a class="btn btn-outline btn-tiny" href="#today-paths-title">К направлениям</a>'
+        });
+      }
       if (!candidateTasks.length) {
         candidateTasks.push({
           title: jobs.length ? 'Выбрать подходящую вакансию' : 'Посмотреть доступные вакансии',
@@ -2599,30 +2644,32 @@ async function renderCandidate() {
       const today = new Date();
       target.innerHTML = `<div class="overview-stack">
         ${todayHeaderMarkup(today)}
+        ${hasHiringContext ? '' : todayEntryPathsMarkup()}
         <section class="panel dashboard-overview-hero">
           <span class="section-kicker">ВАШ СЛЕДУЮЩИЙ ШАГ</span>
           <div class="overview-priority"><div><h3>${esc(nextTitle)}</h3><p class="muted">${esc(nextText)}</p></div>${nextAction}</div>
-          <div class="overview-health"><span>Основные сведения</span><div class="profile-health-track"><span style="width:${health.percent}%"></span></div><strong>${health.percent}%</strong></div>
+          ${hasHiringContext ? `<div class="overview-health"><span>Основные сведения для работы</span><div class="profile-health-track"><span style="width:${health.percent}%"></span></div><strong>${health.percent}%</strong></div>` : ''}
           <div class="candidate-status-row">
             ${candidateStatusChip(emailVerified,'Email подтверждён','Подтвердите email')}
-            ${candidateStatusChip(readiness.ready,'Профиль участвует в подборе',readiness.title)}
+            ${hasHiringContext ? candidateStatusChip(readiness.ready,'Профиль участвует в подборе',readiness.title) : ''}
             <span class="candidate-status-chip is-private"><i aria-hidden="true">🔒</i>Контакты скрыты по умолчанию</span>
           </div>
         </section>
         ${unreadChanges ? `<section class="overview-alert" role="status"><div><strong>Изменились условия вакансий</strong><span>Непрочитанных изменений: ${unreadChanges}</span></div><button class="btn btn-outline btn-tiny" data-tab="changes">Проверить изменения</button></section>` : ''}
         ${latestCompletedIntroduction ? `<section class="overview-alert candidate-outcome-alert ${latestCompletedOutcome==='hired'?'is-positive':'is-neutral'}" role="status"><div><strong>${latestCompletedOutcome==='hired'?'Положительный итог знакомства':'Знакомство завершено'}</strong><span>${latestCompletedOutcome==='hired'?'Компания хочет продолжить общение. Это не подтверждение трудоустройства.':'По итогам знакомства договориться не удалось.'}</span></div><button class="btn btn-outline btn-tiny" data-action="open-candidate-invitations" data-filter="closed" data-invitation-id="${Number(latestCompletedIntroduction.id)}">Посмотреть итог</button></section>` : ''}
-        <section class="overview-stat-grid" aria-label="Сводка соискателя">
+        <section class="overview-stat-grid" aria-label="Сводка соискателя" ${hasHiringContext?'':'hidden'}>
           <button type="button" class="overview-stat-card" data-tab="offers"><strong>${jobs.length}</strong><span>Подходящие вакансии</span><small>${readiness.ready ? 'По вашему профилю' : readiness.active ? 'Нужны профессия и город' : 'Подбор на паузе'}</small></button>
           <button type="button" class="overview-stat-card" data-v02-action="open-candidate-applications"><strong>${activeApplications}</strong><span>Активные отклики</span><small>В процессе</small></button>
           <button type="button" class="overview-stat-card" data-action="open-candidate-invitations" data-filter="${introductionOverviewFilter}"><strong>${activeIntroductions}</strong><span>Знакомства</span><small>${pendingInvitations ? `Требуют ответа: ${pendingInvitations}` : waitingEmployerInvitations.length ? `Ждём работодателя: ${waitingEmployerInvitations.length}` : openedIntroductions.length ? `Контакты переданы: ${openedIntroductions.length}` : 'Новых действий нет'}</small></button>
           <button type="button" class="overview-stat-card" data-tab="favorites"><strong>${favorites.length}</strong><span>Избранное</span><small>Сохранённые вакансии</small></button>
         </section>
+        ${hasHiringContext ? todayEntryPathsMarkup() : ''}
         ${todayDailyMarkup(today)}
         ${overviewTaskListMarkup('Что сделать дальше', candidateTasks)}
-        ${candidateApplicationStageOverview(applications)}
-        ${candidateInteractionFeedMarkup(applications,invitations)}
+        ${hasHiringContext ? candidateApplicationStageOverview(applications) : ''}
+        ${hasHiringContext ? candidateInteractionFeedMarkup(applications,invitations) : ''}
         ${pendingInvitationsList.length ? `<section class="panel candidate-overview-section candidate-invitations-preview"><div class="split-header"><div><span class="section-kicker">ТРЕБУЕТ ОТВЕТА</span><h3>Новые приглашения</h3><p class="muted">Решение за вами: контакты остаются закрытыми, пока вы не согласитесь.</p></div><button class="btn btn-outline btn-tiny" data-tab="invitations">Все знакомства</button></div><div class="candidate-overview-list">${pendingInvitationsList.slice(0,2).map(candidateOverviewInvitationCard).join('')}</div></section>` : ''}
-        <section class="candidate-overview-grid">
+        <section class="candidate-overview-grid" ${hasHiringContext?'':'hidden'}>
           <div class="panel candidate-overview-section">
             <div class="split-header"><div><span class="section-kicker">РЕКОМЕНДАЦИИ</span><h3>Вакансии для вас</h3><p class="muted">Сначала варианты с лучшим совпадением по вашему профилю.</p></div><button class="btn btn-outline btn-tiny" data-tab="offers">Все рекомендации</button></div>
             <div class="candidate-mini-jobs">${jobs.length ? jobs.slice(0,2).map(job=>jobMarkup(job,true)).join('') : candidateOffersEmptyMarkup(readiness, true)}</div>
@@ -5769,7 +5816,8 @@ async function start() {
       finally { if (fallback.isConnected) fallback.disabled = false; }
     }
   });
-  $$('[data-register]').forEach(button=>button.addEventListener('click',()=>openAuth('register',button.dataset.register)));
+  $('#auth-start').addEventListener('change',()=>updateAuth());
+  $$('[data-register]').forEach(button=>button.addEventListener('click',()=>openAuth('register',button.dataset.register,button.dataset.register==='candidate'?'work':'')));
   $('#account-open').addEventListener('click',()=>{ if (mayLeaveEditor()) showDashboard(true); });
   $('#logout').addEventListener('click',async()=>{ if (!mayLeaveEditor()) return; try { await api('/api/logout',{method:'POST'}); state.user=null; state.employerWorkQueueView=null; syncEmployerMatchAccount(); $('#account-content').innerHTML=''; await reloadUser(); await loadPublicJobs(); window.scrollTo({top:0,behavior:'smooth'}); toast('Вы вышли из аккаунта.'); } catch(e) { toast(e.message,true); }});
   $('#jobs-filter').addEventListener('click',loadPublicJobs);

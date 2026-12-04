@@ -830,7 +830,7 @@ def install_community_routes(app) -> None:
         if row is None:
             raise HTTPException(400, "Сначала сохраните профессиональный профиль")
         if len(row["public_name"]) < 2 or len(row["headline"]) < 3 or len(row["about"]) < 20:
-            raise HTTPException(422, "Укажите публичное имя, профессию и описание опыта от 20 символов")
+            raise HTTPException(422, "Укажите публичное имя, интересы или профессию и короткий рассказ о себе от 20 символов")
         if row["status"] in {"pending", "published"}:
             return _committed(db, {"profile": _own_profile(row)})
         throttle(db, user["id"], "community-profile-submit", 10, 3600)

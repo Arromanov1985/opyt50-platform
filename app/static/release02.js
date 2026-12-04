@@ -875,7 +875,7 @@
         return;
       }
       const nav = [{id:'overview',label:'Сегодня'},{id:'profile',label:'Мой профиль'},{id:'offers',label:'Подходящие вакансии'},{id:'applications',label:'Отклики'},{id:'invitations',label:'Знакомства'},{id:'favorites',label:'Сохранённые'},{id:'changes',label:'Изменения'},{id:'email',label:'Email и доступ'},{id:'security',label:'Безопасность'}];
-      $('#account-content').innerHTML=`<div class="dashboard-grid">${tabsMarkup(nav,'ДЛЯ СОИСКАТЕЛЯ','Ваша карьера')}<div id="dashboard-main"><div class="loading">Загрузка...</div></div></div>`;
+      $('#account-content').innerHTML=`<div class="dashboard-grid">${tabsMarkup(nav,'ЛИЧНЫЙ КАБИНЕТ','Ваши возможности')}<div id="dashboard-main"><div class="loading">Загрузка...</div></div></div>`;
       try {
         if(state.tab==='favorites'){
           const favoriteOwnerId = state.user?.id;

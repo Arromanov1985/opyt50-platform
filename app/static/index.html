@@ -31,9 +31,9 @@
   <link rel="stylesheet" href="/static/release09-mobile.css?v=b81b10106376">
   <link rel="stylesheet" href="/static/release13-taxonomy.css?v=1300">
   <title>СТАЖНО.РУ — работа и новые возможности после 50 лет</title>
-  <script src="/static/release02.js?v=14b490e266b1" defer></script>
-  <link rel="stylesheet" href="/static/today.css?v=4">
-  <script src="/static/app.js?v=54d704b5ce72" defer></script>
+  <script src="/static/release02.js?v=d3a97321b321" defer></script>
+  <link rel="stylesheet" href="/static/today.css?v=5">
+  <script src="/static/app.js?v=1c1a0d11adbb" defer></script>
   <script src="/static/release03.js?v=9da20404439a" defer></script>
   <script src="/static/vacancy-wizard.js?v=b59564433a0b" defer></script>
   <script src="/static/release09-home.js?v=0901" defer></script>
@@ -70,7 +70,7 @@
           <button class="btn btn-outline btn-lg" type="button" data-register="employer">Я работодатель</button>
         </div>
         <p class="hero-helper">Вакансии и статьи доступны без регистрации. Для общения и отклика потребуется аккаунт; личные контакты не публикуются автоматически.</p>
-        <div class="hero-foot"><span class="hero-tick">✓</span> Бесплатный профиль соискателя <span class="foot-divider"></span><span class="hero-tick">✓</span> Приватность контактов</div>
+        <div class="hero-foot"><span class="hero-tick">✓</span> Бесплатный личный аккаунт <span class="foot-divider"></span><span class="hero-tick">✓</span> Приватность контактов</div>
       </div>
       <div class="hero-visual hero-photo-wrap"><img class="hero-person hero-photo" src="/static/experience-hero-v2.webp?v=2" alt="Опытные специалисты — женщина и мужчина старше 50 лет"></div>
     </div></section>
@@ -78,8 +78,8 @@
       <div class="editorial-directions-heading"><span class="section-kicker">ЧТО ВАМ ИНТЕРЕСНО</span><h2>Одна платформа — три пути</h2><p>Начните с того, что сейчас полезнее. Все разделы связаны между собой.</p></div>
       <div class="editorial-directions-grid">
         <a class="editorial-direction" href="#jobs"><span class="editorial-direction-icon" aria-hidden="true">01</span><strong>Работа и проекты</strong><span>Просматривайте условия, выбирайте вакансии и откликайтесь с защитой контактов.</span><b>Открыть вакансии →</b></a>
-        <a class="editorial-direction" href="/community"><span class="editorial-direction-icon" aria-hidden="true">02</span><strong>Люди и опыт</strong><span>Находите коллег и наставников, знакомьтесь и общайтесь по взаимному согласию.</span><b>В сообщество →</b></a>
-        <a class="editorial-direction" href="/journal"><span class="editorial-direction-icon" aria-hidden="true">03</span><strong>Знания и идеи</strong><span>Читайте практические материалы о карьере, навыках и новых возможностях.</span><b>Читать журнал →</b></a>
+        <a class="editorial-direction" href="/community/groups?view=clubs"><span class="editorial-direction-icon" aria-hidden="true">02</span><strong>Общение и интересы</strong><span>Выбирайте клубы, обсуждайте увлечения и делитесь знаниями. Резюме не требуется.</span><b>К клубам →</b></a>
+        <a class="editorial-direction" href="/academy"><span class="editorial-direction-icon" aria-hidden="true">03</span><strong>Обучение и развитие</strong><span>Осваивайте новые навыки в своём темпе. Уроки доступны и без регистрации.</span><b>Открыть Академию →</b></a>
       </div>
     </div></section>
     <section class="role-paths" aria-label="Выберите свой сценарий"><div class="container role-path-grid">
@@ -243,10 +243,11 @@
   <dialog id="auth-dialog" class="auth-dialog auth-dialog-v09" aria-labelledby="auth-title"><form id="auth-form" novalidate>
     <div class="modal-top"><div><span class="section-kicker" id="auth-kicker">ДОБРО ПОЖАЛОВАТЬ</span><h2 id="auth-title">Создать аккаунт</h2><p class="auth-intro" id="auth-intro">Начните с простого аккаунта. Профиль и настройки можно заполнить позже.</p></div><button class="icon-button" type="button" id="modal-close" aria-label="Закрыть">×</button></div>
     <div id="signup-role" class="role-selector role-selector-v09" aria-label="Выберите роль">
-      <button type="button" class="role-btn active" data-role="candidate"><span class="role-choice-icon" aria-hidden="true">Я</span><span class="role-choice-copy"><strong>Ищу работу</strong><small>Вакансии, отклики и приглашения</small></span></button>
+      <button type="button" class="role-btn active" data-role="candidate"><span class="role-choice-icon" aria-hidden="true">Я</span><span class="role-choice-copy"><strong>Личный аккаунт</strong><small>Работа, общение и обучение</small></span></button>
       <button type="button" class="role-btn" data-role="employer"><span class="role-choice-icon" aria-hidden="true">＋</span><span class="role-choice-copy"><strong>Ищу сотрудников</strong><small>Вакансии, отклики и подбор кандидатов</small></span></button>
     </div>
     <div class="auth-fields">
+      <div class="field hidden" id="auth-start-row"><label for="auth-start">С чего хотите начать? (необязательно)</label><select id="auth-start" aria-describedby="auth-start-help"><option value="">Решу позже</option><option value="work">Работать и зарабатывать</option><option value="communication">Общаться и делиться опытом</option><option value="learning">Учиться и развиваться</option></select><p class="form-hint" id="auth-start-help">Все возможности будут доступны в одном аккаунте. Это только первый экран, а не ограничение возможностей.</p></div>
       <div class="field hidden" id="auth-name-row"><label for="auth-name">Имя и фамилия</label><input id="auth-name" name="name" autocomplete="name" minlength="2" maxlength="100" placeholder="Например, Анна Петрова"></div>
       <div class="field hidden" id="auth-company-row"><label for="auth-company">Компания</label><input id="auth-company" name="company_name" maxlength="120" placeholder="Название компании"></div>
       <div class="field"><label for="auth-email">Email</label><input id="auth-email" name="email" type="email" autocomplete="email" required placeholder="name@example.ru"></div>
