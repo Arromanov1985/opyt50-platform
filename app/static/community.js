@@ -1940,6 +1940,10 @@
     try{
       if(action==='people-page'){state.directoryPage=Number(button.dataset.page);await loadPeople();}
       else if(action==='retry-people')await loadPeople();
+      else if(action==='circle-refresh'&&mode==='circle')refreshCircleOnReturn();
+      else if(action==='circle-people-page'&&mode==='circle'){circlePeoplePage=Number(button.dataset.page);await loadCircle();}
+      else if(action==='circle-follows-page'&&mode==='circle'){circleFollowsPage=Number(button.dataset.page);await loadCircle();}
+      else if(['circle-follow','circle-unfollow'].includes(action)&&mode==='circle')await changeCircleFollow(button);
       else if(action==='refresh-groups')await loadGroups();
       else if(['join-group','leave-group'].includes(action))await changeGroup(button);
       else if(action==='connections-page'){state.connectionPage=Number(button.dataset.page);await loadConnections();}
@@ -2115,11 +2119,106 @@
     });
   }
 
+  // Circle has no independent social graph: all actions use existing
+  // follows and mutually accepted connections.
+  let circleEpoch=0,circleRequest=0,circleRefresh=null,circleOwner=null;
+  let circleCriteria={q:'',city:''},circlePeoplePage=1,circleFollowsPage=1;
+  function circleActive(){
+    return mode==='circle'&&state.user?.role==='candidate'&&state.user.id===circleOwner&&!document.hidden&&Boolean($('#circle-private'));
+  }
+  function suspendCircle(message='Проверим доступ при возвращении.'){
+    if(mode!=='circle'||!$('#circle-private'))return;
+    ++circleEpoch;++circleRequest;circleRefresh=null;
+    $('#circle-private').hidden=true;
+    for(const id of ['circle-connections','circle-follows','circle-groups','circle-people','circle-attention']){
+      const root=$('#'+id);if(root)root.replaceChildren();
+    }
+    $('#circle-status').textContent=message;
+  }
+  async function confirmCircle(epoch){
+    if(!circleActive()||epoch!==circleEpoch)return false;
+    const me=await api('/api/me');
+    if(!circleActive()||epoch!==circleEpoch)return false;
+    if(me.user?.role!=='candidate'||me.user.id!==circleOwner){
+      circleCriteria={q:'',city:''};
+      $('#circle-search')?.reset();
+      suspendCircle('Аккаунт изменился. Обновите страницу.');
+      return false;
+    }
+    return true;
+  }
+  function circleFollowButton(person,following){
+    return '<button type="button" class="button secondary" data-action="'+(following?'circle-unfollow':'circle-follow')+'" data-id="'+esc(person.public_id)+'" aria-pressed="'+String(following)+'">'+(following?'Отписаться':'Подписаться')+'</button>';
+  }
+  function drawCircle(result){
+    const connections=result.connections.entries;
+    const follows=result.follows.entries;
+    const groups=result.groups;
+    const people=result.people.people;
+    $('#circle-attention').textContent='Запросы на знакомство: '+Number(result.attention.pending_requests||0)+' · Разговоры с новыми сообщениями: '+Number(result.attention.unread_threads||0);
+    $('#circle-connections').innerHTML=connections.length?connections.map(item=>'<article class="circle-row"><div><h3>'+esc(item.public_name)+'</h3><p class="help">'+esc(item.headline)+'</p></div><a class="button secondary" href="/community/connections?thread='+encodeURIComponent(item.connection_id)+'">Открыть разговор</a></article>').join(''):'<p class="help">Пока нет принятых знакомств с опубликованными личными профилями. Начните с поиска по интересам.</p>';
+    $('#circle-follows').innerHTML=follows.length?follows.map(item=>'<article class="circle-row"><div>'+(item.available?'<h3><a href="/people/'+encodeURIComponent(item.public_id)+'">'+esc(item.public_name)+'</a></h3><p class="help">'+esc(item.headline||'')+'</p>':'<h3>Недоступный участник</h3><p class="help">Профиль сейчас не отображается.</p>')+'</div>'+circleFollowButton(item,true)+'</article>').join('')+pager(result.follows.page,result.follows.has_more,'circle-follows-page'):'<p class="help">Подпишитесь на автора, чьи публикации хотите читать. Подписку видите только вы.</p>';
+    $('#circle-groups').innerHTML=groups.length?groups.map(item=>'<article class="circle-row"><h3>'+esc(item.name)+'</h3><a class="button secondary" href="/community/feed?group='+encodeURIComponent(item.slug)+'">К обсуждениям</a></article>').join(''):'<p class="help">Вы ещё не вступили в группы или клубы. Выберите тему, которая вам близка.</p>';
+    $('#circle-people').innerHTML=!(circleCriteria.q||circleCriteria.city)?'<p class="help">Введите тему, интерес или город. Без вашего запроса мы не подбираем людей.</p>':people.length?'<div class="circle-people-grid">'+people.map(person=>'<article class="circle-person"><h3>'+esc(person.public_name)+'</h3><p class="headline">'+esc(person.headline)+'</p>'+(person.city?'<p class="help">'+esc(person.city)+'</p>':'')+'<p class="help">'+esc((person.about||'').slice(0,180))+'</p><div class="actions"><a class="button primary" href="/people/'+encodeURIComponent(person.public_id)+'">Открыть профиль</a>'+circleFollowButton(person,person.following)+'</div></article>').join('')+'</div>'+pager(result.people.page,result.people.has_more,'circle-people-page'):'<p class="help">По этим условиям пока никого нет. Попробуйте более короткую тему или другой город.</p>';
+    $('#circle-private').hidden=false;
+    $('#circle-status').textContent='';
+  }
+  async function loadCircle(){
+    if(!circleActive())return;
+    const ticket=++circleRequest,epoch=circleEpoch;
+    const current=()=>circleActive()&&ticket===circleRequest&&epoch===circleEpoch;
+    const params=new URLSearchParams({...circleCriteria,people_page:String(circlePeoplePage),follows_page:String(circleFollowsPage)});
+    $('#circle-status').textContent='Проверяем ваш круг общения…';
+    try{
+      const data=await api('/api/community/circle?'+params);
+      if(!current()||!await confirmCircle(epoch)||!current())return;
+      if(!data.follows.entries.length&&circleFollowsPage>1){circleFollowsPage=1;return loadCircle();}
+      drawCircle(data);
+    }catch(error){
+      if(current())suspendCircle(error.status===401||error.status===403||error.status===409?'Раздел недоступен. Проверьте вход и настройки аккаунта.':'Не удалось обновить раздел. Нажмите «Обновить».');
+    }
+  }
+  function refreshCircleOnReturn(){
+    if(!circleActive()||circleRefresh)return;
+    suspendCircle();
+    const task=loadCircle().finally(()=>{if(circleRefresh===task)circleRefresh=null;});
+    circleRefresh=task;
+  }
+  async function changeCircleFollow(button){
+    if(!circleActive()||!button.isConnected)return;
+    const id=button.dataset.id,follow=button.dataset.action==='circle-follow',epoch=circleEpoch;
+    const root=button.closest('article');
+    await busy(root,async()=>{
+      if(!await confirmCircle(epoch)||!button.isConnected)return;
+      if(follow)await api('/api/community/feed/follows',{method:'POST',body:{public_id:id}});
+      else await api('/api/community/feed/follows/'+encodeURIComponent(id),{method:'DELETE',body:{}});
+      if(!await confirmCircle(epoch))return;
+      notice(follow?'Подписка оформлена.':'Подписка отменена.');
+      await loadCircle();
+    });
+  }
+  async function renderCircle(){
+    if(!state.user)return accountGate('Мой круг');
+    if(state.user.role!=='candidate'){content.innerHTML=empty('Мой круг','Этот личный раздел предназначен для участников. Рабочие знакомства доступны в вашем кабинете.','<a class="button primary" href="/community/connections">Мои связи</a>');return;}
+    circleOwner=state.user.id;
+    content.innerHTML='<div class="section-heading circle-header"><div><h1>Мой круг</h1><p>Люди, с которыми приятно общаться, интересные авторы и любимые клубы.</p></div><button type="button" class="button secondary" data-action="circle-refresh">Обновить</button></div><p id="circle-status" class="help" role="status">Загружаем ваш круг…</p><div id="circle-private" hidden><section class="panel circle-search-panel"><h2>Найти единомышленников</h2><p>Ищем по опубликованным интересам, навыкам и городу. Ваш поиск не сохраняется в настройках. Не указывайте телефон или email.</p><form id="circle-search" class="circle-search"><label>Тема или интерес<input name="q" maxlength="100" placeholder="Например, книги"></label><label>Город (необязательно)<input name="city" maxlength="80" placeholder="Например, Москва"></label><button type="submit" class="button primary">Найти людей</button></form><div id="circle-people" aria-live="polite"></div></section><div class="circle-grid"><section class="panel"><h2>Мои знакомства</h2><p id="circle-attention" class="help"></p><div id="circle-connections"></div><a class="button primary" href="/community/connections">Все знакомства и сообщения</a><a class="circle-text-link" href="/community/connections?attention=1">Требуют внимания</a><p class="help">Переписка только после взаимного согласия.</p></section><section class="panel"><h2>Мои подписки</h2><div id="circle-follows"></div><a class="button primary" href="/community/feed?following=true">Читать публикации авторов</a><p class="help">Подписка не открывает переписку и контакты.</p></section><section class="panel"><h2>Мои клубы и группы</h2><div id="circle-groups"></div><a class="button primary" href="/community/groups?view=mine">Управлять участием</a><a class="circle-text-link" href="/community/groups?view=clubs">Найти новый клуб</a></section><section class="panel"><h2>Что можно делать вместе</h2><p>Обсуждайте интересные темы, знакомьтесь с предложениями участников и выбирайте опубликованные мероприятия.</p><div class="circle-links"><a class="button secondary" href="/community/questions">Вопросы и ответы</a><a class="button secondary" href="/community/projects">Совместные проекты</a><a class="button secondary" href="/community/mentoring">Наставничество</a><a class="button secondary" href="/journal/guide/overview">Материалы и мероприятия</a></div></section></div></div>';
+    const form=$('#circle-search');
+    form.elements.q.value=circleCriteria.q;
+    form.elements.city.value=circleCriteria.city;
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      circleCriteria={q:form.elements.q.value.trim(),city:form.elements.city.value.trim()};
+      circlePeoplePage=1;void loadCircle();
+    });
+    await loadCircle();
+  }
+
   async function renderMode() {
     try{
       if(mode==='directory')await renderDirectory();
       else if(mode==='feed'||questionMode)await renderFeed();
       else if(mode==='groups')await renderGroups();
+      else if(mode==='circle')await renderCircle();
       else if(opportunityMode)await renderOpportunities();
       else if(mode==='discovery')await renderDiscovery();
       else if(mode==='saved')await renderSaved();
@@ -2159,6 +2258,12 @@
         else verifyPersonSession();
       });
       window.addEventListener('focus',()=>verifyPersonSession());
+    }
+    if(mode==='circle'){
+      window.addEventListener('pagehide',()=>suspendCircle());
+      window.addEventListener('pageshow',event=>{if(event.persisted)refreshCircleOnReturn();});
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendCircle();else refreshCircleOnReturn();});
+      window.addEventListener('focus',refreshCircleOnReturn);
     }
     if(mode==='groups'){
       window.addEventListener('pagehide',suspendGroups);

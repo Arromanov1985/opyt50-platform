@@ -235,6 +235,21 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
             "/api/community/connections/" + connection_id + "/respond", headers=XHR, json={"decision": "accept"},
         ))["connection"]
         assert accepted["status"] == "accepted" and accepted["can_message"]
+        circle_url = "/api/community/circle"
+        assert visitor.get(circle_url).status_code == 401
+        assert candidate.get(circle_url).status_code == 409
+        circle = _checked(candidate.get(circle_url, headers=today_headers, params={"q":"Наставник"}))
+        assert [row["connection_id"] for row in circle["connections"]["entries"]] == [connection_id]
+        assert [row["public_id"] for row in circle["people"]["people"]] == [two["public_id"]]
+        assert {row["slug"] for row in circle["groups"]} == {"engineering","travel"}
+        assert not circle["people"]["people"][0]["following"]
+        assert _checked(candidate.post("/api/community/feed/follows",headers=today_headers,
+                                      json={"public_id":two["public_id"]}))["following"]
+        circle = _checked(candidate.get(circle_url,headers=today_headers,params={"q":"Наставник"}))
+        assert circle["people"]["people"][0]["following"]
+        assert circle["follows"]["entries"][0]["public_id"] == two["public_id"]
+        _checked(candidate.request("DELETE","/api/community/feed/follows/"+two["public_id"],headers=today_headers,json={}))
+        assert _checked(candidate.get(circle_url,headers=today_headers))["people"]["people"] == []
         key = str(uuid4())
 
         def send():
