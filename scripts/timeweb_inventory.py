@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import http.client
 import json
+import math
 import os
 import re
 import ssl
@@ -104,6 +105,44 @@ def timestamp(value):
         return None
 
 
+def identity_diagnostics(rows, app_id, app_sha):
+    """Return only fixed enums/booleans for at most five history records.
+
+    Numeric equivalence is diagnostic only. It never changes the literal
+    identity comparison or makes a conflicting record acceptable.
+    """
+    first_id = str(rows[0].get("app_id")) if rows else None
+    diagnostics = []
+    for row in rows[:5]:
+        value = row.get("app_id")
+        numeric = None
+        if value is None:
+            form = "missing"
+        elif type(value) is int:
+            form = "integer"
+            numeric = str(value) if 0 <= value < 10**32 else None
+        elif type(value) is float and math.isfinite(value) and 0 <= value <= 2**53 - 1 and value.is_integer():
+            form, numeric = "integral-float", str(int(value))
+        elif isinstance(value, str) and re.fullmatch(r"[0-9]{1,32}", value):
+            form, numeric = "decimal-string", value
+        elif isinstance(value, str) and re.fullmatch(r"[0-9]{1,32}\.0{1,32}", value):
+            form, numeric = "zero-fraction-decimal-string", value.split(".", 1)[0]
+        elif isinstance(value, str) and re.fullmatch(
+            r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", value
+        ):
+            form = "uuid-string"
+        else:
+            form = "other-string" if isinstance(value, str) else "other"
+        diagnostics.append({
+            "id_form": form,
+            "literal_match": value is not None and str(value) == app_id,
+            "decimal_equivalent": numeric is not None and int(numeric) == int(app_id),
+            "same_id_as_first": str(value) == first_id,
+            "same_app_commit": app_sha is not None and commit_sha(row.get("commit_sha")) == app_sha,
+        })
+    return diagnostics
+
+
 def release_provenance(fetch, selected_app, result):
     """Read only the uniquely selected app; never serialize a provider object.
 
@@ -143,6 +182,7 @@ def release_provenance(fetch, selected_app, result):
     # Always retain an explicit identity conflict even when meta is omitted.
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         return
+    result["deploy_identity_diagnostics"] = identity_diagnostics(rows, app_id, result["app_commit_sha"])
     if any(row.get("app_id") is not None and str(row["app_id"]) != app_id for row in rows):
         result["deploys_app_identity_match"] = False
         return
@@ -176,6 +216,7 @@ def inventory(fetch, explicit_project=""):
         "app_details_http": None, "app_details_match": False,
         "app_commit_sha": None, "app_status": None, "app_branch_name": None,
         "deploys_http": None, "deploys_app_identity_match": None,
+        "deploy_identity_diagnostics": [],
         "recent_deploys": [], "matching_successful_deploy": False,
         "s3_http": None, "s3_resources_present": None,
         "servers_http": None, "server_resources_present": None,
