@@ -100,6 +100,11 @@ WHERE (?<>0 OR ?<>0 OR COALESCE(v.parent_id,'')=?)
   ))
   AND (?=0 OR (v.author_id=actor.viewer_id AND qr.id IS NOT NULL
                AND qr.author_id<>v.author_id AND th.created_at IS NOT NULL))
+  AND (?=0 OR EXISTS (
+      SELECT 1 FROM community_group_memberships gm
+      WHERE gm.user_id=actor.viewer_id AND gm.group_slug=v.group_slug
+  ))
+  AND (?='' OR (CASE WHEN ?=1 THEN th.created_at ELSE v.published_at END)>=?)
 ORDER BY CASE WHEN ?=1 THEN th.created_at END DESC,
          v.published_at DESC,v.id DESC LIMIT ? OFFSET ?
 """
@@ -189,7 +194,8 @@ def _visible(db, viewer: int, parent: str = "", entry_id: str = "",
              opportunity_only: bool = False, intent: str = "", meeting_format: str = "",
              commitment: str = "", city: str = "", saved_page: int = 0,
              exclude_self: bool = False, match_profile: bool = False, group_slug: str = "",
-             author_public_id: str = "", thanks_received: bool = False) -> dict:
+             author_public_id: str = "", thanks_received: bool = False,
+             joined_groups: bool = False, recent_since: str = "") -> dict:
     rows = db.execute(_VISIBLE_SQL, (
         viewer, alerts, int(thanks_received), parent, int(following), alerts, alerts,
         entry_id, entry_id, kind, kind, int(exclude_self), group_slug, group_slug,
@@ -197,7 +203,8 @@ def _visible(db, viewer: int, parent: str = "", entry_id: str = "",
         PAGE_SIZE, max(0, saved_page - 1) * PAGE_SIZE, int(opportunity_only),
         intent, intent, meeting_format, meeting_format, commitment, commitment, city, city,
         q, q, q, int(opportunity_only or match_profile), q, q,
-        int(thanks_received), int(thanks_received),
+        int(thanks_received), int(joined_groups),
+        recent_since, int(thanks_received), recent_since, int(thanks_received),
         PAGE_SIZE + 1, (page - 1) * PAGE_SIZE,
     )).fetchall()
     entries, followed, saved = [], set(), []
@@ -502,3 +509,6 @@ def install_feed_routes(app, community_user, throttle, get_connection, allowed, 
     install_question_routes(app, community_user, throttle, get_connection, reader, allowed)
 
     install_group_routes(app, community_user, throttle, get_connection, reader, allowed)
+
+    from .today_activity import install_today_activity
+    install_today_activity(app, community_user, get_connection, reader, allowed)

@@ -408,6 +408,28 @@ def run_overview(page):
     expect(page.locator("[data-today-event]")).to_be_visible()
     expect(page.locator("[data-today-editorial-date]")).to_contain_text("04.12.2026")
     page.unroute("**/api/public/today/editorial")
+    root_id = "1" * 32
+    # Synthetic response for the rendering contract only. Actual moderation and
+    # ownership are exercised in API/PG tests.
+    page.route("**/api/community/today/activity", lambda route: route.fulfill(json={
+        "recent_days":7,
+        "replies":{"entries":[{"post_id":root_id,"title":"Ответ на ваш вопрос","reply_id":"2"*32}],"has_more":False},
+        "thanks":{"entries":[{"post_id":root_id,"title":"Ваш полезный совет","answer_id":"3"*32}],"has_more":False},
+        "groups":{"entries":[{"post_id":root_id,"title":"Интересная поездка","group_name":"Путешествия и прогулки","group_slug":"travel"}],"has_more":False},
+    }))
+    page.reload()
+    activity = page.locator("[data-today-activity-content]")
+    expect(activity).to_contain_text("Непрочитанные ответы")
+    expect(activity.get_by_role("link",name="Ответ на ваш вопрос")).to_have_attribute("href","/community/feed?thread="+root_id)
+    expect(activity.get_by_role("link",name="Ваш полезный совет")).to_have_attribute("href","/community/questions?question="+root_id)
+    expect(activity.get_by_role("link",name="Интересная поездка")).to_have_attribute("href","/community/feed?group=travel&thread="+root_id)
+    expect(page.locator("a[href='/academy?view=active']")).to_be_visible()
+    page.unroute("**/api/community/today/activity")
+    page.route("**/api/community/today/activity",lambda route:route.fulfill(status=503,json={"detail":"Тестовый сбой"}))
+    page.locator("[data-today-activity-refresh]").click()
+    expect(activity).to_contain_text("Не удалось получить обновления")
+    expect(activity).not_to_contain_text("Ваш полезный совет")
+    page.unroute("**/api/community/today/activity")
     if browser_errors:
         raise AssertionError("Uncaught browser errors: " + " | ".join(browser_errors))
 

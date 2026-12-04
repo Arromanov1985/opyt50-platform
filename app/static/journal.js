@@ -260,7 +260,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const learning = document.getElementById('ac-learning');
   const catalogCards = [...document.querySelectorAll('#ac-course-grid .ac-course-card')];
   const filters = learning ? [...learning.querySelectorAll('[data-ac-filter]')] : [];
-  let learningFilter = 'all';
+  // Explicit navigation from Today; progress remains local to this browser.
+  let learningFilter = new URLSearchParams(location.search).get('view') === 'active' ? 'active' : 'all';
   const discovery = document.getElementById('ac-discovery-form');
   const queryInput = document.getElementById('ac-course-search');
   const categoryInput = document.getElementById('ac-category');

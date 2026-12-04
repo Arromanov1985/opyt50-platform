@@ -2101,6 +2101,7 @@ function todayDailyMarkup(now = new Date()) {
     '<p>Не только поиск работы. Выберите то, что интересно вам сегодня.</p></div>' +
     '<div class="today-preferences" data-today-preferences><p role="status">Загружаем настройки интересов…</p></div>' +
     '<div class="today-personal-action" data-today-personal-action hidden></div>' +
+    '<section class="today-activity" aria-labelledby="today-activity-title"><div class="today-activity-header"><div><h4 id="today-activity-title">Что нового для вас</h4><p>Ответы, благодарности и свежие обсуждения.</p></div><button type="button" class="btn btn-outline" data-today-activity-refresh>Обновить</button></div><div data-today-activity-content aria-live="polite"><p class="today-activity-status">Загружаем обновления…</p></div></section>' +
     '<p class="today-editorial-date" data-today-editorial-date hidden></p>' +
     '<div class="today-card-grid">' +
     '<article class="today-card"><span class="today-category">ПОЛЕЗНОЕ ЧТЕНИЕ</span>' +
@@ -2112,7 +2113,7 @@ function todayDailyMarkup(now = new Date()) {
     '<a class="btn btn-outline" href="/community/questions">Спросите опытного</a></article>' +
     '<article class="today-card"><span class="today-category">НОВЫЕ НАВЫКИ</span>' +
     '<h4 data-today-lesson-title>Найдите урок для себя</h4><p data-today-lesson-description>Выберите тему в Академии. Учитесь без спешки и возвращайтесь, когда удобно.</p>' +
-    '<a class="btn btn-outline" data-today-lesson-link href="/academy">Открыть Академию</a></article>' +
+    '<a class="btn btn-outline" data-today-lesson-link href="/academy">Открыть Академию</a><a class="btn btn-outline" href="/academy?view=active">Продолжить начатое обучение</a></article>' +
     '</div><article class="today-event today-personal-action" data-today-event hidden><p class="today-category">АНОНС МЕРОПРИЯТИЯ</p><h4 data-today-event-title></h4><p data-today-event-description></p><a class="btn btn-outline" data-today-event-link href="/journal">Подробнее о мероприятии</a></article><div class="today-more" aria-label="Другие возможности">' +
     '<a href="/community/projects">Совместные проекты</a><a href="/community/mentoring">Наставничество</a>' +
     '<a href="/community/groups?view=clubs">Клубы по интересам</a><a href="/community/recommendations">Моя подборка</a>' +
@@ -2263,6 +2264,133 @@ async function loadTodayPreferences(surface) {
     neutral('Настройки интересов пока недоступны. Остальные возможности работают как обычно.');
   }
 }
+let todayActivityCleanup = null;
+
+function loadTodayActivity(surface) {
+  todayActivityCleanup?.();
+  if (!surface || state.user?.role !== 'candidate') return;
+  const owner = String(state.user.id);
+  const root = surface.querySelector('[data-today-activity-content]');
+  const button = surface.querySelector('[data-today-activity-refresh]');
+  if (!root || !button) return;
+  const lifetime = new AbortController();
+  let request = null, generation = 0;
+  const active = () => surface.isConnected && state.user?.role === 'candidate' &&
+    String(state.user.id) === owner && state.tab === 'overview' &&
+    document.querySelector('#dashboard-main .today-daily') === surface;
+  const status = text => {
+    const node = document.createElement('p');
+    node.className = 'today-activity-status';
+    node.textContent = text;
+    root.replaceChildren(node);
+  };
+  function clear(text) {
+    ++generation;
+    request?.abort();
+    request = null;
+    button.disabled = false;
+    status(text);
+  }
+  function cleanup() {
+    clear('Обновления скрыты.');
+    lifetime.abort();
+    if (todayActivityCleanup === cleanup) todayActivityCleanup = null;
+  }
+  todayActivityCleanup = cleanup;
+  const validId = value => typeof value === 'string' && /^[a-f0-9]{32}$/i.test(value);
+  const groupSlug = value => typeof value === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+  function paint(data) {
+    const parts = [
+      {key:'replies', heading:'Непрочитанные ответы', limit:2, more:'/community/feed#feed-alerts-list', moreLabel:'Все новые ответы',
+        href:item=>'/community/feed?thread='+item.post_id},
+      {key:'thanks', heading:'Вас поблагодарили', limit:2, more:'/community/questions#question-thanks-list', moreLabel:'Все благодарности',
+        href:item=>'/community/questions?question='+item.post_id},
+      {key:'groups', heading:'В ваших группах и клубах', limit:3, more:'/community/groups?view=mine', moreLabel:'Мои группы и клубы',
+        href:item=>'/community/feed?group='+item.group_slug+'&thread='+item.post_id}
+    ];
+    const fragment = document.createDocumentFragment();
+    let shown = 0;
+    for (const part of parts) {
+      const sectionData = data[part.key] || {};
+      const entries = Array.isArray(sectionData.entries) ? sectionData.entries.filter(item =>
+        item && validId(item.post_id) && typeof item.title === 'string' && item.title.trim() &&
+        (part.key !== 'groups' || groupSlug(item.group_slug))).slice(0,part.limit) : [];
+      if (!entries.length) continue;
+      shown += entries.length;
+      const section = document.createElement('section');
+      section.className = 'today-activity-group';
+      const heading = document.createElement('h5'); heading.textContent = part.heading;
+      section.append(heading);
+      if (part.key !== 'replies') {
+        const period = document.createElement('p');
+        period.className = 'today-activity-period';
+        period.textContent = 'За последние 7 дней';
+        section.append(period);
+      }
+      const list = document.createElement('ul');
+      for (const item of entries) {
+        const li = document.createElement('li');
+        if (part.key === 'groups' && typeof item.group_name === 'string') {
+          const label = document.createElement('small'); label.textContent = item.group_name; li.append(label);
+        }
+        const link = document.createElement('a'); link.href = part.href(item); link.textContent = item.title;
+        li.append(link); list.append(li);
+      }
+      section.append(list);
+      const more = document.createElement('a'); more.className = 'today-activity-more';
+      more.href = part.more; more.textContent = part.moreLabel; section.append(more);
+      fragment.append(section);
+    }
+    root.replaceChildren();
+    if (shown) root.append(fragment);
+    else {
+      status('Пока нет непрочитанных ответов, недавних благодарностей или свежих публикаций в ваших группах.');
+      const link = document.createElement('a'); link.className = 'today-activity-more';
+      link.href = '/community/groups?view=clubs'; link.textContent = 'Найти интересный клуб'; root.append(link);
+    }
+  }
+  async function refresh() {
+    if (!active()) { cleanup(); return; }
+    if (document.hidden || request) return;
+    clear('Проверяем обновления…');
+    const ticket = generation;
+    const controller = new AbortController();
+    request = controller;
+    button.disabled = true;
+    const current = () => ticket === generation && active() && !document.hidden;
+    try {
+      const data = await api('/api/community/today/activity', {
+        headers:{'X-Community-Actor':owner}, cache:'no-store', signal:controller.signal
+      });
+      if (!current()) return;
+      const me = await api('/api/me',{cache:'no-store',signal:controller.signal});
+      if (!current()) return;
+      if (me.user?.role !== 'candidate' || String(me.user.id) !== owner) {
+        clear('Аккаунт изменился. Обновите страницу.'); return;
+      }
+      paint(data);
+    } catch (error) {
+      if (current()) status(error.httpStatus === 401 || error.httpStatus === 403 || error.httpStatus === 409
+        ? 'Обновления недоступны. Проверьте вход в свой аккаунт.'
+        : 'Не удалось получить обновления. Можно повторить запрос.');
+    } finally {
+      if (request === controller) {
+        request = null;
+        if (active()) button.disabled = false;
+      }
+    }
+  }
+  button.addEventListener('click',refresh,{signal:lifetime.signal});
+  document.addEventListener('visibilitychange',()=>{
+    if (!active()) {cleanup();return;}
+    if (document.hidden) clear('Проверим обновления при возвращении.'); else void refresh();
+  },{signal:lifetime.signal});
+  window.addEventListener('focus',refresh,{signal:lifetime.signal});
+  window.addEventListener('pagehide',()=>clear('Проверим обновления при возвращении.'),{signal:lifetime.signal});
+  window.addEventListener('pageshow',event=>{if(event.persisted)void refresh();},{signal:lifetime.signal});
+  void refresh();
+}
+
 async function loadTodayArticle(surface) {
   if (!surface) return;
   const title = surface.querySelector('[data-today-article-title]');
@@ -2509,6 +2637,7 @@ async function renderCandidate() {
       const todaySurface = target.querySelector('.today-daily');
       void loadTodayArticle(todaySurface);
       void loadTodayPreferences(todaySurface);
+      loadTodayActivity(todaySurface);
     } else if (state.tab === 'profile') target.innerHTML = profileMarkup(state.user.profile, state.user);
     else if (state.tab === 'offers') {
       const {jobs} = await api('/api/candidate/jobs');

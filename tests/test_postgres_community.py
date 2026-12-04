@@ -199,7 +199,16 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
         assert _checked(candidate.put(thank_url, headers=today_headers, json={}))["thanked"] is True
         received = _checked(other.get("/api/community/questions/thanks", headers=other_headers))
         assert [item["answer_id"] for item in received["entries"]] == [answer["id"]]
+        activity_url = "/api/community/today/activity"
+        assert visitor.get(activity_url).status_code == 401
+        mine = _checked(candidate.get(activity_url, headers=today_headers))
+        assert [item["reply_id"] for item in mine["replies"]["entries"]] == [answer["id"]]
+        assert mine["thanks"]["entries"] == [] and mine["groups"]["entries"] == []
+        theirs = _checked(other.get(activity_url, headers=other_headers))
+        assert [item["answer_id"] for item in theirs["thanks"]["entries"]] == [answer["id"]]
+        assert theirs["replies"]["entries"] == []
         assert _checked(candidate.request("DELETE", thank_url, headers=today_headers, json={}))["thanked"] is False
+        assert _checked(other.get(activity_url, headers=other_headers))["thanks"]["entries"] == []
         assert _checked(other.get("/api/community/questions/thanks", headers=other_headers))["entries"] == []
         listing = _checked(visitor.get("/api/community/people", params={"q": "НАСТАВНИК", "city": "МОСКВА"}))
         assert listing["total"] >= 1
