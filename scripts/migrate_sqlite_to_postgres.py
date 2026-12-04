@@ -42,6 +42,7 @@ OPTIONAL_ORDER = (
     "community_feed_follows", "community_feed_alert_reads", "community_feed_reports",
     "community_opportunities", "community_saved_entries", "community_discovery_preferences",
     "community_today_preferences", "community_employer_tasks", "editorial_calendar",
+    "community_meetings", "community_meeting_rsvps",
 )
 IDENTITY_TABLES = (
     "users", "vacancies", "invitations", "demo_transactions",

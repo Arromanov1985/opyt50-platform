@@ -1940,6 +1940,7 @@
     try{
       if(action==='people-page'){state.directoryPage=Number(button.dataset.page);await loadPeople();}
       else if(action==='retry-people')await loadPeople();
+      else if(action.startsWith('meeting-')&&mode==='meetings')await meetingAction(button,action.slice(8),id);
       else if(action==='circle-refresh'&&mode==='circle')refreshCircleOnReturn();
       else if(action==='circle-people-page'&&mode==='circle'){circlePeoplePage=Number(button.dataset.page);await loadCircle();}
       else if(action==='circle-follows-page'&&mode==='circle'){circleFollowsPage=Number(button.dataset.page);await loadCircle();}
@@ -2201,7 +2202,7 @@
     if(!state.user)return accountGate('Мой круг');
     if(state.user.role!=='candidate'){content.innerHTML=empty('Мой круг','Этот личный раздел предназначен для участников. Рабочие знакомства доступны в вашем кабинете.','<a class="button primary" href="/community/connections">Мои связи</a>');return;}
     circleOwner=state.user.id;
-    content.innerHTML='<div class="section-heading circle-header"><div><h1>Мой круг</h1><p>Люди, с которыми приятно общаться, интересные авторы и любимые клубы.</p></div><button type="button" class="button secondary" data-action="circle-refresh">Обновить</button></div><p id="circle-status" class="help" role="status">Загружаем ваш круг…</p><div id="circle-private" hidden><section class="panel circle-search-panel"><h2>Найти единомышленников</h2><p>Ищем по опубликованным интересам, навыкам и городу. Ваш поиск не сохраняется в настройках. Не указывайте телефон или email.</p><form id="circle-search" class="circle-search"><label>Тема или интерес<input name="q" maxlength="100" placeholder="Например, книги"></label><label>Город (необязательно)<input name="city" maxlength="80" placeholder="Например, Москва"></label><button type="submit" class="button primary">Найти людей</button></form><div id="circle-people" aria-live="polite"></div></section><div class="circle-grid"><section class="panel"><h2>Мои знакомства</h2><p id="circle-attention" class="help"></p><div id="circle-connections"></div><a class="button primary" href="/community/connections">Все знакомства и сообщения</a><a class="circle-text-link" href="/community/connections?attention=1">Требуют внимания</a><p class="help">Переписка только после взаимного согласия.</p></section><section class="panel"><h2>Мои подписки</h2><div id="circle-follows"></div><a class="button primary" href="/community/feed?following=true">Читать публикации авторов</a><p class="help">Подписка не открывает переписку и контакты.</p></section><section class="panel"><h2>Мои клубы и группы</h2><div id="circle-groups"></div><a class="button primary" href="/community/groups?view=mine">Управлять участием</a><a class="circle-text-link" href="/community/groups?view=clubs">Найти новый клуб</a></section><section class="panel"><h2>Что можно делать вместе</h2><p>Обсуждайте интересные темы, знакомьтесь с предложениями участников и выбирайте опубликованные мероприятия.</p><div class="circle-links"><a class="button secondary" href="/community/questions">Вопросы и ответы</a><a class="button secondary" href="/community/projects">Совместные проекты</a><a class="button secondary" href="/community/mentoring">Наставничество</a><a class="button secondary" href="/journal/guide/overview">Материалы и мероприятия</a></div></section></div></div>';
+    content.innerHTML='<div class="section-heading circle-header"><div><h1>Мой круг</h1><p>Люди, с которыми приятно общаться, интересные авторы и любимые клубы.</p></div><button type="button" class="button secondary" data-action="circle-refresh">Обновить</button></div><p id="circle-status" class="help" role="status">Загружаем ваш круг…</p><div id="circle-private" hidden><section class="panel circle-search-panel"><h2>Найти единомышленников</h2><p>Ищем по опубликованным интересам, навыкам и городу. Ваш поиск не сохраняется в настройках. Не указывайте телефон или email.</p><form id="circle-search" class="circle-search"><label>Тема или интерес<input name="q" maxlength="100" placeholder="Например, книги"></label><label>Город (необязательно)<input name="city" maxlength="80" placeholder="Например, Москва"></label><button type="submit" class="button primary">Найти людей</button></form><div id="circle-people" aria-live="polite"></div></section><div class="circle-grid"><section class="panel"><h2>Мои знакомства</h2><p id="circle-attention" class="help"></p><div id="circle-connections"></div><a class="button primary" href="/community/connections">Все знакомства и сообщения</a><a class="circle-text-link" href="/community/connections?attention=1">Требуют внимания</a><p class="help">Переписка только после взаимного согласия.</p></section><section class="panel"><h2>Мои подписки</h2><div id="circle-follows"></div><a class="button primary" href="/community/feed?following=true">Читать публикации авторов</a><p class="help">Подписка не открывает переписку и контакты.</p></section><section class="panel"><h2>Мои клубы и группы</h2><div id="circle-groups"></div><a class="button primary" href="/community/groups?view=mine">Управлять участием</a><a class="circle-text-link" href="/community/groups?view=clubs">Найти новый клуб</a></section><section class="panel"><h2>Что можно делать вместе</h2><p>Обсуждайте интересные темы, знакомьтесь с предложениями участников и выбирайте опубликованные мероприятия.</p><div class="circle-links"><a class="button primary" href="/community/meetings">Давайте вместе</a><a class="button secondary" href="/community/questions">Вопросы и ответы</a><a class="button secondary" href="/community/projects">Совместные проекты</a><a class="button secondary" href="/community/mentoring">Наставничество</a><a class="button secondary" href="/journal/guide/overview">Материалы и мероприятия</a></div></section></div></div>';
     const form=$('#circle-search');
     form.elements.q.value=circleCriteria.q;
     form.elements.city.value=circleCriteria.city;
@@ -2213,12 +2214,221 @@
     await loadCircle();
   }
 
+  const meetingCategories={walk:'Прогулки и экскурсии',culture:'Театры и выставки',books:'Книжные встречи',learning:'Совместное обучение',volunteer:'Волонтёрство',hobby:'Творчество и увлечения',other:'Другие занятия'};
+  const meetingFormats={offline:'Очно',online:'Онлайн'};
+  const meetingStates={draft:'Черновик',pending:'На проверке',published:'Одобрено',rejected:'Нужны изменения',hidden:'Скрыто модератором',cancelled:'Отменено',unavailable:'Недоступно или уже прошло'};
+  const meetings={owner:null,admin:false,view:'catalog',page:1,items:[],canCreate:false,edit:null,key:null,dirty:false,busy:false,epoch:0,request:0,refresh:null};
+  const meetingPath='/api/community/meetings';
+  const reviewPath='/api/admin/community/meetings';
+  const meetingFields=['title','description','category','format','city','venue','start_local','capacity'];
+  function meetingActive(){return mode==='meetings'&&state.user?.id===meetings.owner&&!document.hidden&&Boolean($('#meeting-surface'));}
+  function meetingSuspend(){
+    if(!$('#meeting-surface'))return;
+    ++meetings.epoch;++meetings.request;meetings.refresh=null;
+    $('#meeting-surface').hidden=true;
+    $('#meeting-list').replaceChildren();meetings.items=[];
+    $('#meeting-status').textContent='Проверим доступ при возвращении.';
+    if(dialog.dataset.meeting==='1'){dialog.close();$('#community-dialog-content').replaceChildren();delete dialog.dataset.meeting;}
+  }
+  async function meetingCheck(epoch=meetings.epoch){
+    if(!meetingActive()||epoch!==meetings.epoch)return false;
+    const me=await api('/api/me');
+    if(!meetingActive()||epoch!==meetings.epoch)return false;
+    if(me.user?.id!==meetings.owner||me.user.role!==state.user.role){
+      meetings.edit=null;meetings.key=null;meetings.dirty=false;
+      $('#meeting-editor').replaceChildren();
+      meetingSuspend();$('#meeting-status').textContent='Аккаунт изменился. Обновите страницу.';
+      return false;
+    }
+    return true;
+  }
+  function meetingDate(item){
+    return item.start_local?item.start_local.slice(0,10).split('-').reverse().join('.')+' в '+item.start_local.slice(11)+' МСК':'';
+  }
+  function meetingButton(action,id,label,style='secondary'){
+    return '<button type="button" class="button '+style+'" data-action="meeting-'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>';
+  }
+  function meetingCard(item){
+    if(item.unavailable)return '<article class="panel meeting-card" data-meeting-id="'+esc(item.id)+'"><h3>'+esc(meetingStates[item.status])+'</h3><p>Данные встречи сейчас не отображаются. Вы можете отменить свою запись.</p>'+meetingButton('leave',item.id,'Отменить запись')+'</article>';
+    let actions='';
+    if(meetings.admin){
+      if(item.status==='pending')actions=meetingButton('approve',item.id,'Одобрить','primary')+meetingButton('reject',item.id,'Отклонить');
+      if(item.status==='published')actions=meetingButton('hide',item.id,'Скрыть','danger');
+    }else if(meetings.view==='mine'){
+      if(meetings.canCreate&&['draft','rejected'].includes(item.status))actions=meetingButton('edit',item.id,'Изменить')+meetingButton('submit',item.id,'На проверку','primary');
+      if(item.status!=='cancelled')actions+=meetingButton('cancel',item.id,'Отменить встречу','danger');
+    }else if(!item.own){
+      actions=item.joined?meetingButton('leave',item.id,'Отменить запись'):
+        item.places_left>0?meetingButton('join',item.id,'Записаться','primary'):'<p class="help">Свободных мест нет.</p>';
+      actions+=meetingButton('report',item.id,'Сообщить о проблеме');
+    }
+    const host=item.organizer?.public_id?'<p class="help">Организатор: <a href="/people/'+encodeURIComponent(item.organizer.public_id)+'">'+esc(item.organizer.public_name)+'</a></p>':'';
+    const place=item.format==='offline'?esc(item.city)+' · '+esc(item.venue):'Онлайн · отдельная видеокомната не создаётся';
+    return '<article class="panel meeting-card" data-meeting-id="'+esc(item.id)+'"><div class="status-line"><span class="tag">'+esc(meetingCategories[item.category])+'</span>'+((meetings.admin||meetings.view==='mine')?statusBadge(item.status,meetingStates):'')+(item.joined?'<span class="status-badge published">Вы записаны</span>':'')+'</div><h3>'+esc(item.title)+'</h3><p class="meeting-date">'+esc(meetingDate(item))+'</p><p>'+esc(meetingFormats[item.format])+' · '+place+'</p><p class="multiline">'+esc(item.description)+'</p>'+host+(!meetings.admin&&Number.isInteger(item.places_left)?'<p class="help">Свободных мест: '+Number(item.places_left)+' из '+Number(item.capacity)+'</p>':'')+(item.moderation_reason?'<p class="notice warning">'+esc(item.moderation_reason)+'</p>':'')+(meetings.admin?'<p class="help">ID встречи: '+esc(item.id)+'</p>':'')+'<div class="actions">'+actions+'</div></article>';
+  }
+  async function loadMeetings(){
+    if(!meetingActive())return;
+    const epoch=meetings.epoch,ticket=++meetings.request;
+    const current=()=>meetingActive()&&epoch===meetings.epoch&&ticket===meetings.request;
+    const params=new URLSearchParams({page:String(meetings.page)});
+    if(meetings.admin)params.set('status',$('#meeting-review-status').value);
+    else{
+      params.set('view',meetings.view);
+      if(meetings.view==='catalog'){
+        const filter=$('#meeting-filter');
+        for(const name of ['q','city','category','format'])if(filter.elements[name].value.trim())params.set(name,filter.elements[name].value.trim());
+      }
+    }
+    $('#meeting-list').replaceChildren();
+    $('#meeting-status').textContent='Загружаем встречи…';
+    try{
+      const data=await api((meetings.admin?reviewPath:meetingPath)+'?'+params);
+      if(!current()||!await meetingCheck(epoch)||!current())return;
+      meetings.items=data.entries;
+      meetings.canCreate=Boolean(data.can_create);
+      if(!meetings.admin){
+        $('#meeting-new').disabled=!meetings.canCreate||meetings.busy;
+        $('#meeting-create-help').hidden=meetings.canCreate;
+      }
+      $('#meeting-list').innerHTML=meetings.items.length?meetings.items.map(meetingCard).join('')+pager(data.page,data.has_more,'meeting-page'):'<section class="panel"><h3>Пока нет встреч</h3><p>Измените условия поиска или вернитесь к каталогу позже. Здесь появятся только реальные одобренные встречи.</p></section>';
+      $('#meeting-surface').hidden=false;
+      $('#meeting-status').textContent='';
+    }catch(error){
+      if(current()){
+        $('#meeting-list').replaceChildren();
+        // Keep the private editor hidden if the account could not be verified.
+        // On an ordinary catalogue restriction, revalidate before offering own history.
+        try{
+          if(await meetingCheck(epoch)&&current()){
+            $('#meeting-surface').hidden=false;
+            $('#meeting-status').textContent=error.message;
+          }
+        }catch{meetingSuspend();$('#meeting-status').textContent='Не удалось подтвердить доступ. Нажмите «Обновить».';}
+      }
+    }
+  }
+  function meetingRefresh(){
+    if(!meetingActive()||meetings.refresh)return;
+    const task=loadMeetings().finally(()=>{if(meetings.refresh===task)meetings.refresh=null;});
+    meetings.refresh=task;
+  }
+  function meetingView(view){
+    if(meetings.admin||meetings.busy)return;
+    meetings.view=view;meetings.page=1;
+    $('#meeting-view').value=view;
+    $('#meeting-filter').hidden=view!=='catalog';
+    void loadMeetings();
+  }
+  function editMeeting(item=null){
+    if(meetings.busy||!meetings.canCreate)return;
+    if(meetings.dirty&&!window.confirm('Открыть другой черновик и потерять несохранённые изменения?'))return;
+    meetings.edit=item;meetings.key=item?null:crypto.randomUUID();meetings.dirty=false;
+    const values=item||{title:'',description:'',category:'walk',format:'offline',city:'',venue:'',start_local:'',capacity:10};
+    $('#meeting-editor').innerHTML='<section class="panel"><h2>'+(item?'Изменить черновик':'Предложить встречу')+'</h2><p>Только бесплатные занятия. Укажите общедоступное место, не домашний адрес. Не добавляйте телефоны, email, ссылки, сборы денег и данные других людей.</p><form id="meeting-form" class="meeting-form"><label>Название<input name="title" maxlength="100" minlength="5" required value="'+esc(values.title)+'"></label><label>Что планируется<textarea name="description" rows="4" minlength="20" maxlength="1800" required>'+esc(values.description)+'</textarea></label><div class="form-grid"><label>Тема<select name="category">'+options(meetingCategories,values.category)+'</select></label><label>Формат<select name="format">'+options(meetingFormats,values.format)+'</select></label><label>Дата и время (Москва)<input name="start_local" type="datetime-local" value="'+esc(values.start_local)+'" required></label><label>Мест для участников (без организатора)<input name="capacity" type="number" min="2" max="50" value="'+Number(values.capacity)+'" required></label></div><div class="form-grid" id="meeting-place"><label>Город<input name="city" maxlength="80" value="'+esc(values.city)+'"></label><label>Название общественного места<input name="venue" maxlength="160" value="'+esc(values.venue)+'" placeholder="Например, главный вход в музей"></label></div><p class="help">Участники видят только одобренное описание и свободные места. Список записавшихся и контакты не публикуются. Онлайн-встречи не получают автоматически ссылку или видеокомнату.</p><div class="actions"><button type="submit" class="button primary">Сохранить черновик</button><button type="button" class="button secondary" data-action="meeting-close-edit">Закрыть</button></div></form></section>';
+    const form=$('#meeting-form');
+    function place(){
+      const offline=form.elements.format.value==='offline';
+      $('#meeting-place').hidden=!offline;
+      form.elements.city.required=offline;form.elements.venue.required=offline;
+      if(!offline){form.elements.city.value='';form.elements.venue.value='';}
+    }
+    place();
+    form.elements.format.addEventListener('change',place);
+    form.addEventListener('input',()=>{meetings.dirty=true;});
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      if(meetings.busy)return;
+      const body=Object.fromEntries(meetingFields.map(key=>[key,form.elements[key].value.trim()]));
+      body.capacity=Number(body.capacity);
+      const path=meetings.edit?meetingPath+'/'+encodeURIComponent(meetings.edit.id):meetingPath;
+      if(meetings.edit)body.expected_version=meetings.edit.version;
+      else body.client_key=meetings.key;
+      void meetingMutation(form,async()=>{
+        const savedEpoch=meetings.epoch;
+        await api(path,{method:meetings.edit?'PUT':'POST',body});
+        if(!await meetingCheck(savedEpoch))return;
+        meetings.edit=null;meetings.key=null;meetings.dirty=false;$('#meeting-editor').replaceChildren();
+        meetings.view='mine';meetings.page=1;$('#meeting-view').value='mine';$('#meeting-filter').hidden=true;
+        notice('Черновик сохранён. Отправьте его на модерацию, когда будете готовы.');
+      });
+    });
+    form.elements.title.focus();
+  }
+  async function meetingMutation(root,action){
+    if(meetings.busy||!meetingActive())return;
+    meetings.busy=true;
+    const epoch=meetings.epoch;
+    try{
+      await busy(root,async()=>{
+        if(!await meetingCheck(epoch))return;
+        await action();
+        if(!await meetingCheck(epoch))return;
+        await loadMeetings();
+      });
+    }catch(error){notice(error.message,'error');}
+    finally{meetings.busy=false;if($('#meeting-new'))$('#meeting-new').disabled=!meetings.canCreate;}
+  }
+  function meetingDialog(title,markup,callback){
+    openDialog(title,markup);dialog.dataset.meeting='1';
+    const form=$('#meeting-dialog-form');
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      void meetingMutation(form,async()=>{
+        const submittedEpoch=meetings.epoch;
+        await callback(form);
+        if(await meetingCheck(submittedEpoch)){dialogBusy=false;closeDialog();delete dialog.dataset.meeting;notice('Действие выполнено.');}
+      });
+    });
+  }
+  async function meetingAction(button,action,id){
+    if(meetings.busy||!meetingActive())return;
+    const item=meetings.items.find(value=>value.id===id);
+    if(action==='refresh'){meetingRefresh();return;}
+    if(action==='new'){editMeeting();return;}
+    if(action==='page'){meetings.page=Number(button.dataset.page);await loadMeetings();return;}
+    if(action==='close-edit'){
+      if(meetings.dirty&&!window.confirm('Закрыть без сохранения?'))return;
+      meetings.edit=null;meetings.key=null;meetings.dirty=false;$('#meeting-editor').replaceChildren();return;
+    }
+    if(!item)return;
+    if(action==='edit'){editMeeting(item);return;}
+    const endpoint=meetingPath+'/'+encodeURIComponent(id);
+    const footer=label=>'<div class="actions"><button type="submit" class="button primary">'+esc(label)+'</button><button type="button" class="button secondary" data-close-dialog>Отмена</button></div></form>';
+    const start='<form id="meeting-dialog-form" class="meeting-form">';
+    if(action==='submit'){
+      meetingDialog('Отправить встречу на проверку',start+'<p>Модератор проверит описание. После одобрения его увидят зарегистрированные участники.</p><label class="consent-label"><input type="checkbox" name="publish_consent" required>Разрешаю опубликовать указанную информацию о встрече.</label><label class="consent-label"><input type="checkbox" name="safety_confirmed" required>Встреча бесплатная. Для очной встречи выбрано общественное место; личные контакты и частные адреса не размещены.</label>'+footer('Отправить'),form=>api(endpoint+'/submit',{method:'POST',body:{expected_version:item.version,publish_consent:form.elements.publish_consent.checked,safety_confirmed:form.elements.safety_confirmed.checked}}));
+    }else if(action==='join'){
+      meetingDialog('Записаться на встречу',start+'<p>'+esc(item.title)+' · '+esc(meetingDate(item))+'</p><p>Запись добровольная и бесплатная. Организатор и другие участники не получают ваши контакты. Для уточнений пользуйтесь знакомствами по взаимному согласию. Не переводите деньги незнакомым людям.</p><label class="consent-label"><input type="checkbox" required name="join_consent">Я хочу записаться на эту встречу.</label>'+footer('Подтвердить запись'),form=>api(endpoint+'/rsvp',{method:'PUT',body:{join_consent:form.elements.join_consent.checked,expected_version:item.version}}));
+    }else if(action==='leave'||action==='cancel'){
+      meetingDialog(action==='leave'?'Отменить запись?':'Отменить встречу?',start+'<p>'+(action==='leave'?'Ваше место освободится.':'Встреча исчезнет из каталога, записавшиеся увидят статус отмены в своих встречах.')+'</p>'+footer('Подтвердить'),()=>api(endpoint+(action==='leave'?'/rsvp':'/cancel'),{method:action==='leave'?'DELETE':'POST',body:action==='leave'?{}:{expected_version:item.version}}));
+    }else if(action==='report'){
+      meetingDialog('Сообщить о проблеме',start+'<label>Причина<select name="reason">'+options(reasons,'other')+'</select></label><label>Комментарий<textarea name="details" maxlength="900" rows="4"></textarea></label><p class="help">Жалоба поступит модератору, а не организатору.</p>'+footer('Отправить жалобу'),form=>api(endpoint+'/report',{method:'POST',body:{reason:form.elements.reason.value,details:form.elements.details.value}}));
+    }else if(meetings.admin&&['approve','reject','hide'].includes(action)){
+      meetingDialog('Решение модератора',start+'<p>Проверьте бесплатность, общедоступность места и отсутствие контактов, опасных предложений и сбора денег.</p><label>Комментарий к решению<textarea name="reason" maxlength="500" rows="3"></textarea></label>'+footer({approve:'Одобрить',reject:'Отклонить',hide:'Скрыть'}[action]),form=>api(reviewPath+'/'+encodeURIComponent(id),{method:'PATCH',body:{expected_version:item.version,decision:action,reason:form.elements.reason.value}}));
+    }
+  }
+  async function renderMeetings(){
+    if(!state.user)return accountGate('Давайте вместе');
+    if(!['candidate','admin'].includes(state.user.role)){content.innerHTML=empty('Давайте вместе','Встречи доступны участникам личных аккаунтов.','<a class="button secondary" href="/#account">В кабинет</a>');return;}
+    meetings.owner=state.user.id;meetings.admin=state.user.role==='admin';
+    content.innerHTML='<div class="section-heading circle-header"><div><h1>'+(meetings.admin?'Модерация встреч':'Давайте вместе')+'</h1><p>'+(meetings.admin?'Проверяйте новые предложения и скрывайте неподходящие встречи.':'Найдите компанию для прогулки, культурного события или занятия по интересам. Участие добровольное и бесплатное.')+'</p></div><button type="button" class="button secondary" data-action="meeting-refresh">Обновить</button></div><p id="meeting-status" class="help" role="status">Загружаем встречи…</p><div id="meeting-surface" hidden><div id="meeting-editor"></div>'+(meetings.admin?'<section class="panel meeting-controls"><label>Статус<select id="meeting-review-status">'+options({pending:'На проверке',published:'Одобренные',rejected:'Отклонённые',hidden:'Скрытые',cancelled:'Отменённые'},'pending')+'</select></label><a class="button secondary" href="/community/moderation">Жалобы сообщества</a></section>':'<section class="panel meeting-controls"><label>Показать<select id="meeting-view">'+options({catalog:'Найти встречу',mine:'Организую я',joined:'Я записан'},'catalog')+'</select></label><button type="button" id="meeting-new" class="button primary" data-action="meeting-new" disabled>Предложить встречу</button><p id="meeting-create-help" class="help">Чтобы организовать встречу, <a href="/community/profile">представьтесь сообществу</a> и дождитесь одобрения. Резюме не нужно.</p><form id="meeting-filter" class="meeting-filter"><label>Тема или название<input name="q" maxlength="100" placeholder="Например, музей"></label><label>Город<input name="city" maxlength="80"></label><label>Категория<select name="category">'+options(meetingCategories,'','Все темы')+'</select></label><label>Формат<select name="format">'+options(meetingFormats,'','Любой')+'</select></label><button type="submit" class="button secondary">Найти</button></form></section><p class="meeting-safety">Встречайтесь в общественных местах. Не переводите деньги и не раскрывайте личные данные. Запись не открывает контакты; платформа не подтверждает личность или присутствие организатора.</p>')+'<div id="meeting-list" class="meeting-grid" aria-live="polite"></div></div>';
+    if(meetings.admin)$('#meeting-review-status').addEventListener('change',()=>{meetings.page=1;void loadMeetings();});
+    else{
+      $('#meeting-view').addEventListener('change',event=>meetingView(event.target.value));
+      $('#meeting-filter').addEventListener('submit',event=>{event.preventDefault();meetings.page=1;void loadMeetings();});
+      const requested=new URLSearchParams(location.search).get('view');
+      if(['mine','joined'].includes(requested)){meetings.view=requested;$('#meeting-view').value=requested;$('#meeting-filter').hidden=true;}
+    }
+    await loadMeetings();
+  }
+
   async function renderMode() {
     try{
       if(mode==='directory')await renderDirectory();
       else if(mode==='feed'||questionMode)await renderFeed();
       else if(mode==='groups')await renderGroups();
       else if(mode==='circle')await renderCircle();
+      else if(mode==='meetings')await renderMeetings();
       else if(opportunityMode)await renderOpportunities();
       else if(mode==='discovery')await renderDiscovery();
       else if(mode==='saved')await renderSaved();
@@ -2244,7 +2454,7 @@
     dialog.addEventListener('click',event=>{if(event.target.closest('[data-close-dialog]'))closeDialog();});
     dialog.addEventListener('cancel',event=>{if(dialogBusy)event.preventDefault();});
     dialog.addEventListener('close',()=>{if(!dialog.open)clearPersonOfferDialog();});
-    window.addEventListener('beforeunload',event=>{if(state.dirty||state.messageDirty||state.feedDirty||state.feedCommentDirty||state.discoveryDirty||state.portfolioDirty||state.reputationDirty||state.authorDirty||state.builderDirty){event.preventDefault();event.returnValue='';}});
+    window.addEventListener('beforeunload',event=>{if(state.dirty||state.messageDirty||state.feedDirty||state.feedCommentDirty||state.discoveryDirty||state.portfolioDirty||state.reputationDirty||state.authorDirty||state.builderDirty||meetings.dirty){event.preventDefault();event.returnValue='';}});
     try{state.user=(await api('/api/me')).user;}catch(error){if(error.status!==401){notice(error.message,'error');if(!['directory','person'].includes(mode)){content.innerHTML='<section class="panel"><h1>Аккаунт временно недоступен</h1><p>Обновите страницу, когда соединение восстановится.</p><button class="button secondary" type="button" id="retry-account">Повторить</button></section>';$('#retry-account').addEventListener('click',()=>location.reload());return;}}}
     updateIdentity();
     if(mode==='person'){
@@ -2258,6 +2468,12 @@
         else verifyPersonSession();
       });
       window.addEventListener('focus',()=>verifyPersonSession());
+    }
+    if(mode==='meetings'){
+      window.addEventListener('pagehide',meetingSuspend);
+      window.addEventListener('pageshow',event=>{if(event.persisted)meetingRefresh();});
+      document.addEventListener('visibilitychange',()=>{if(document.hidden)meetingSuspend();else meetingRefresh();});
+      window.addEventListener('focus',meetingRefresh);
     }
     if(mode==='circle'){
       window.addEventListener('pagehide',()=>suspendCircle());

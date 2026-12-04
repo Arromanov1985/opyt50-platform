@@ -747,6 +747,57 @@ def run_browser(browser, base, database):
         anna.goto(base+"/community/circle",wait_until="networkidle")
         anna.locator("#circle-follows .circle-row").filter(has_text="Борис Проекты").locator('[data-action="circle-unfollow"]').click()
         expect(anna.locator("#circle-follows")).not_to_contain_text("Борис Проекты")
+        # A real moderated meeting, distinct from automatic online rooms.
+        from datetime import datetime, timedelta, timezone
+        anna.goto(base+"/community/meetings",wait_until="networkidle")
+        expect(anna.locator("h1")).to_have_text("Давайте вместе")
+        anna.locator("#meeting-new").click()
+        meeting_form=anna.locator("#meeting-form")
+        meeting_form.locator('[name="title"]').fill("Книжная встреча в парке")
+        meeting_form.locator('[name="description"]').fill("Встретимся в общественном парке и поговорим о книгах.")
+        meeting_form.locator('[name="category"]').select_option("books")
+        meeting_form.locator('[name="city"]').fill("Москва")
+        meeting_form.locator('[name="venue"]').fill("Главный вход в городской парк")
+        meeting_form.locator('[name="start_local"]').fill((datetime.now(timezone(timedelta(hours=3)))+timedelta(days=7)).strftime("%Y-%m-%dT%H:%M"))
+        with anna.expect_response(lambda r:r.url.endswith("/api/community/meetings") and r.request.method=="POST") as made:
+            meeting_form.locator('[type="submit"]').click()
+        meetup=checked(made.value)["meeting"]
+        meetup_path="/api/community/meetings/"+meetup["id"]
+        card=anna.locator('[data-meeting-id="'+meetup["id"]+'"]')
+        expect(card).to_contain_text("Черновик")
+        card.locator('[data-action="meeting-submit"]').click()
+        consent=anna.locator("#meeting-dialog-form")
+        consent.locator('[name="publish_consent"]').check()
+        consent.locator('[name="safety_confirmed"]').check()
+        with anna.expect_response(lambda r:r.url.endswith(meetup_path+"/submit")) as submitted:
+            consent.locator('[type="submit"]').click()
+        pending=checked(submitted.value)["meeting"]
+        assert pending["status"]=="pending"
+        moderator_headers={**HEADERS,"X-Community-Actor":str(checked(admin.request.get(base+"/api/me"))["user"]["id"])}
+        approved=checked(admin.request.patch(base+"/api/admin/community/meetings/"+meetup["id"],headers=moderator_headers,
+                       data={"decision":"approve","expected_version":pending["version"]}))["meeting"]
+        boris.bring_to_front()
+        boris.goto(base+"/community/meetings",wait_until="networkidle")
+        boris_card=boris.locator('[data-meeting-id="'+meetup["id"]+'"]')
+        expect(boris_card).to_contain_text("Книжная встреча")
+        boris_card.locator('[data-action="meeting-join"]').click()
+        join_form=boris.locator("#meeting-dialog-form")
+        join_form.locator('[name="join_consent"]').check()
+        join_form.locator('[type="submit"]').click()
+        expect(boris_card).to_contain_text("Вы записаны")
+        boris.locator("#meeting-view").select_option("joined")
+        expect(boris_card).to_be_visible()
+        boris.set_viewport_size({"width":320,"height":740})
+        assert boris.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 3")
+        boris.set_viewport_size({"width":1280,"height":820})
+        anna_headers={**HEADERS,"X-Community-Actor":str(checked(anna.request.get(base+"/api/me"))["user"]["id"])}
+        checked(anna.request.post(base+meetup_path+"/cancel",headers=anna_headers,data={"expected_version":approved["version"]}))
+        boris.locator('[data-action="meeting-refresh"]').click()
+        expect(boris_card).to_contain_text("Отменено")
+        boris_card.locator('[data-action="meeting-leave"]').click()
+        boris.locator('#meeting-dialog-form [type="submit"]').click()
+        expect(boris_card).to_have_count(0)
+        anna.bring_to_front()
         # Colleague recommendation: accepted relationship, offline draft,
         # separate recipient consent, independent moderation, public rendering.
         anna.goto(base + "/community/connections", wait_until="networkidle")

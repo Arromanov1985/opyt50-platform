@@ -236,3 +236,21 @@ body[data-community-page="circle"] #community-content{font-size:1.0625em;overflo
 #circle-private .pager{gap:8px;flex-wrap:wrap}
 #circle-people>.help{margin:16px 0 0}
 @media(max-width:700px){.circle-search,.circle-grid,.circle-people-grid{grid-template-columns:minmax(0,1fr)}.circle-row>.button{width:100%}}
+
+body[data-community-page="meetings"] #community-content{font-size:1.0625em;overflow-wrap:anywhere}
+.meeting-controls{display:flex;flex-wrap:wrap;gap:14px;align-items:end;margin-bottom:16px}
+.meeting-controls>label{flex:1;min-width:0}
+.meeting-controls>.help{width:100%;margin:0}
+.meeting-filter{width:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:12px;align-items:end}
+.meeting-filter label,.meeting-form label:not(.consent-label){display:grid;gap:7px;min-width:0}
+.meeting-filter input,.meeting-filter select,.meeting-form input:not([type=checkbox]),.meeting-form textarea,.meeting-form select{font-weight:400}
+.meeting-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.meeting-grid>.pager{grid-column:1/-1}
+.meeting-card h3{font-size:1.35em;margin-bottom:12px}
+.meeting-date{font-weight:700;color:var(--forest)}
+.meeting-safety{padding:14px 18px;border:1px solid var(--line);border-radius:10px;background:var(--pale)}
+#meeting-editor:not(:empty){margin-bottom:20px}
+.meeting-form{display:grid;gap:16px}
+.meeting-card .button,.meeting-controls .button,.meeting-form .button{min-height:48px;white-space:normal;max-width:100%}
+@media(max-width:850px){.meeting-filter{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.meeting-grid,.meeting-filter,.meeting-form .form-grid{grid-template-columns:minmax(0,1fr)}.meeting-controls>label,.meeting-controls>.button,.meeting-card .actions>.button{width:100%}}

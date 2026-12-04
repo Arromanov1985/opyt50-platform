@@ -43,6 +43,12 @@ def marketplace_action_restricted(db, user_id: int, method: str, path: str) -> b
                 and path.endswith("/publication"))
             or (method == "DELETE" and len(path.split("/")) == 6
                 and path.split("/")[3] == "groups" and path.endswith("/membership"))
+            # A restricted user can withdraw their own RSVP or cancel their own
+            # meeting. The endpoints still enforce session, actor and ownership.
+            or (len(path.split("/")) == 6 and path.split("/")[3] == "meetings"
+                and bool(path.split("/")[4])
+                and ((method == "DELETE" and path.endswith("/rsvp"))
+                     or (method == "POST" and path.endswith("/cancel"))))
             or (method == "POST" and path == "/api/community/reports")
             or (method == "POST" and path.startswith("/api/community/connections/")
                 and path.rsplit("/", 1)[-1] in {"cancel", "block"})
