@@ -1,5 +1,7 @@
 name: Timeweb STAZHNO infrastructure inventory
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       project_id:
@@ -25,4 +27,5 @@ jobs:
         env:
           TIMEWEB_CLOUD_TOKEN: ${{ secrets.TIMEWEB_CLOUD_TOKEN }}
           PROJECT_ID: ${{ inputs.project_id }}
+          EXPECTED_RELEASE_SHA: ${{ github.sha }}
         run: python3 -m scripts.timeweb_inventory
