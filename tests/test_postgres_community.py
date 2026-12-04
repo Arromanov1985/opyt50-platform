@@ -250,6 +250,29 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
         assert circle["follows"]["entries"][0]["public_id"] == two["public_id"]
         _checked(candidate.request("DELETE","/api/community/feed/follows/"+two["public_id"],headers=today_headers,json={}))
         assert _checked(candidate.get(circle_url,headers=today_headers))["people"]["people"] == []
+        from datetime import datetime, timedelta, timezone
+        meeting_url = "/api/community/meetings"
+        meeting_admin = "/api/admin/community/meetings"
+        moderator_headers = {**XHR,"X-Community-Actor":str(_checked(admin.get("/api/me"))["user"]["id"])}
+        meeting = _checked(candidate.post(meeting_url,headers=today_headers,json={
+            "title":"Учебная прогулка","description":"Встреча для обсуждения профессионального опыта.",
+            "category":"walk","format":"offline","city":"Москва","venue":"Вход в городской парк",
+            "start_local":(datetime.now(timezone(timedelta(hours=3)))+timedelta(days=7)).strftime("%Y-%m-%dT%H:%M"),
+            "capacity":2,"client_key":str(uuid4()),
+        }))["meeting"]
+        meeting_path = meeting_url+"/"+meeting["id"]
+        assert _checked(other.get(meeting_url,headers=other_headers))["entries"] == []
+        pending = _checked(candidate.post(meeting_path+"/submit",headers=today_headers,json={
+            "expected_version":meeting["version"],"publish_consent":True,"safety_confirmed":True}))["meeting"]
+        approved = _checked(admin.patch(meeting_admin+"/"+meeting["id"],headers=moderator_headers,json={
+            "expected_version":pending["version"],"decision":"approve"}))["meeting"]
+        joined = _checked(other.put(meeting_path+"/rsvp",headers=other_headers,json={
+            "expected_version":approved["version"],"join_consent":True}))["meeting"]
+        assert joined["joined"] and joined["places_left"] == 1
+        assert _checked(other.get(meeting_url,headers=other_headers,params={"view":"joined"}))["entries"][0]["id"] == meeting["id"]
+        _checked(candidate.post(meeting_path+"/cancel",headers=today_headers,json={"expected_version":approved["version"]}))
+        assert _checked(other.get(meeting_url,headers=other_headers,params={"view":"joined"}))["entries"][0]["status"] == "cancelled"
+        _checked(other.delete(meeting_path+"/rsvp",headers=other_headers))
         key = str(uuid4())
 
         def send():
