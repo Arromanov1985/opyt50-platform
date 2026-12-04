@@ -187,6 +187,17 @@ def build_personal_data_snapshot(db, user_id: int) -> dict:
                FROM community_author_articles WHERE user_id=? ORDER BY updated_at DESC,id DESC""",
         )
         section(
+            "my_community_meetings",
+            """SELECT id,title,description,category,format,city,venue,starts_at,capacity,status,
+                      version,consent_at,moderation_reason,created_at,updated_at
+               FROM community_meetings WHERE organizer_id=? ORDER BY created_at DESC,id""",
+        )
+        section(
+            "my_community_meeting_rsvps",
+            """SELECT meeting_id,created_at FROM community_meeting_rsvps
+               WHERE user_id=? ORDER BY created_at DESC,meeting_id""",
+        )
+        section(
             "my_community_groups",
             """SELECT group_slug,created_at FROM community_group_memberships
                WHERE user_id=? ORDER BY created_at DESC,group_slug""",

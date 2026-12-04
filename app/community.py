@@ -344,6 +344,35 @@ COMMUNITY_DDL = (
     "CREATE INDEX IF NOT EXISTS idx_community_messages_thread ON community_messages(connection_id,created_at,id)",
     "CREATE INDEX IF NOT EXISTS idx_community_reports_status ON community_reports(status,created_at)",
     "CREATE INDEX IF NOT EXISTS idx_community_read_state_thread ON community_read_state(connection_id)",
+    """CREATE TABLE IF NOT EXISTS community_meetings (
+        id TEXT PRIMARY KEY,
+        organizer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        client_key TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        category TEXT NOT NULL CHECK(category IN ('walk','culture','books','learning','volunteer','hobby','other')),
+        format TEXT NOT NULL CHECK(format IN ('offline','online')),
+        city TEXT NOT NULL DEFAULT '',
+        venue TEXT NOT NULL DEFAULT '',
+        starts_at TEXT NOT NULL,
+        capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND 50),
+        status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','pending','published','rejected','hidden','cancelled')),
+        version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1),
+        consent_at TEXT,
+        moderation_reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(organizer_id,client_key)
+    )""",
+    """CREATE TABLE IF NOT EXISTS community_meeting_rsvps (
+        meeting_id TEXT NOT NULL REFERENCES community_meetings(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY(meeting_id,user_id)
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_community_meetings_catalog ON community_meetings(status,starts_at,id)",
+    "CREATE INDEX IF NOT EXISTS idx_community_meetings_owner ON community_meetings(organizer_id,updated_at,id)",
+    "CREATE INDEX IF NOT EXISTS idx_community_meeting_rsvps_user ON community_meeting_rsvps(user_id,created_at,meeting_id)",
 )
 
 PUBLIC_FIELDS = ("public_id", "public_name", "headline", "city", "skills", "about", "goal")
@@ -1226,6 +1255,9 @@ def install_community_routes(app) -> None:
 
     from .community_feed import install_feed_routes
     install_feed_routes(app, community_user, throttle, get_connection, allowed, record_security_event)
+
+    from .community_meetings import install_meeting_routes
+    install_meeting_routes(app, community_user, throttle, get_connection, allowed, record_security_event)
 
     from .community_portfolio import install_portfolio_routes
     install_portfolio_routes(app, community_user, throttle, get_connection, allowed, record_security_event)
