@@ -38,7 +38,7 @@ OPTIONAL_ORDER = (
     "candidate_saved_searches", "community_actor_locks", "community_profiles",
     "community_profile_events", "community_portfolio_entries", "community_author_articles", "academy_courses", "academy_media", "academy_media_renditions", "community_connections", "community_recommendations", "community_messages",
     "community_read_state", "community_reports", "community_feed_entries",
-    "community_group_memberships", "community_group_posts",
+    "community_group_memberships", "community_group_posts", "community_question_thanks",
     "community_feed_follows", "community_feed_alert_reads", "community_feed_reports",
     "community_opportunities", "community_saved_entries", "community_discovery_preferences",
     "community_today_preferences", "community_employer_tasks",

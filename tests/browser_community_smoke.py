@@ -461,6 +461,61 @@ def run_browser(browser, base, database):
             admin.locator('#feed-report-review-form [type="submit"]').click()
         assert checked(decided.value)["report"]["status"] == "dismissed"
         capture(boris, "community-feed-mobile.png")
+        # Questions are an alternate view of the same moderated feed, with
+        # private, revocable gratitude rather than a public popularity metric.
+        anna.bring_to_front()
+        anna.goto(base + "/community/questions", wait_until="networkidle")
+        expect(anna.locator("h1")).to_have_text("Спросите опытного")
+        expect(anna.locator(f'#feed-list [data-feed-id="{feed_id}"]')).to_have_count(0)
+        question_form = anna.locator("#feed-compose-form")
+        expect(question_form.locator('[name="kind"]')).to_have_value("question")
+        question_form.locator('[name="title"]').fill("Как обучать начинающих коллег?")
+        question_form.locator('[name="body"]').fill("Поделитесь практическим подходом.")
+        question_form.locator('[name="publish_consent"]').check()
+        with anna.expect_response(lambda r: r.url.endswith("/api/community/feed") and r.request.method == "POST") as asked:
+            question_form.locator('[type="submit"]').click()
+        question = checked(asked.value)["entry"]
+        assert question["kind"] == "question"
+        question_id = question["id"]
+        expect(anna.locator(f'#feed-mine-list [data-feed-id="{question_id}"]')).to_contain_text("На проверке")
+        assert checked(boris.request.get(base+"/api/community/feed?kind=question"))["entries"] == []
+        checked(admin.request.patch(base+"/api/admin/community/feed/"+question_id, headers=HEADERS,
+                                    data={"expected_version":question["version"],"decision":"approve"}))
+        boris.bring_to_front()
+        boris.goto(base+"/community/questions",wait_until="networkidle")
+        boris.locator(f'#feed-list [data-feed-id="{question_id}"] [data-action="open-feed-thread"]').click()
+        answer_form=boris.locator("#feed-comment-form")
+        expect(answer_form).to_be_visible()
+        answer_form.locator('[name="body"]').fill("Начните с простого практического задания.")
+        answer_form.locator('[name="publish_consent"]').check()
+        with boris.expect_response(lambda r: r.url.endswith("/api/community/feed") and r.request.method=="POST") as answered:
+            answer_form.locator('[type="submit"]').click()
+        answer=checked(answered.value)["entry"]
+        answer_id=answer["id"]
+        checked(admin.request.patch(base+"/api/admin/community/feed/"+answer_id,headers=HEADERS,
+                                    data={"expected_version":answer["version"],"decision":"approve"}))
+        anna.bring_to_front()
+        anna.goto(base+"/community/questions?question="+question_id,wait_until="networkidle")
+        thanks=anna.locator(f'#feed-comments [data-feed-id="{answer_id}"] [data-action="question-thank"]')
+        expect(thanks).to_have_attribute("aria-pressed","false")
+        thanks.click()
+        expect(thanks).to_have_attribute("aria-pressed","true")
+        boris.bring_to_front()
+        boris.goto(base+"/community/questions",wait_until="networkidle")
+        expect(boris.locator("#question-thanks-list")).to_contain_text("Как обучать начинающих коллег?")
+        boris.locator("#question-thanks-list [data-action='open-feed-thread']").click()
+        expect(boris.locator("#feed-comments")).to_contain_text("Автор вопроса поблагодарил вас")
+        anna.bring_to_front()
+        anna.goto(base+"/community/questions?question="+question_id,wait_until="networkidle")
+        thanks.click()
+        expect(thanks).to_have_attribute("aria-pressed","false")
+        boris.bring_to_front()
+        boris.reload(wait_until="networkidle")
+        expect(boris.locator("#question-thanks-list")).not_to_contain_text("Как обучать начинающих коллег?")
+        # Clean up this synthetic question so other feed-count regressions stay unchanged.
+        question_current=next(item for item in checked(anna.request.get(base+"/api/community/feed/mine"))["entries"] if item["id"]==question_id)
+        checked(anna.request.delete(base+"/api/community/feed/"+question_id,headers=HEADERS,
+                                    data={"expected_version":question_current["version"]}))
         # Dedicated opportunity pages reuse moderation and show structured filters.
         anna.goto(base + "/community/mentoring", wait_until="networkidle")
         expect(anna.locator("h1")).to_have_text("Наставничество")

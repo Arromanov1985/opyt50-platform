@@ -2108,7 +2108,7 @@ function todayDailyMarkup(now = new Date()) {
     '<a class="btn btn-outline" data-today-article-link href="/journal">Открыть журнал</a></article>' +
     '<article class="today-card"><span class="today-category">ТЕМА ДЛЯ РАЗГОВОРА</span>' +
     '<h4 data-today-topic>'+esc(topic)+'</h4><p>Поделитесь своим опытом или найдите ответы других участников.</p>' +
-    '<a class="btn btn-outline" href="/community/feed?kind=question">Открыть вопросы сообщества</a></article>' +
+    '<a class="btn btn-outline" href="/community/questions">Спросите опытного</a></article>' +
     '<article class="today-card"><span class="today-category">НОВЫЕ НАВЫКИ</span>' +
     '<h4>Найдите урок для себя</h4><p>Выберите тему в Академии. Учитесь без спешки и возвращайтесь, когда удобно.</p>' +
     '<a class="btn btn-outline" href="/academy">Открыть Академию</a></article>' +

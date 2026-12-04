@@ -116,6 +116,19 @@ def build_personal_data_snapshot(db, user_id: int) -> dict:
         )
     if role == "candidate":
         section(
+            "my_question_thanks_sent",
+            """SELECT t.answer_id,answer.parent_id AS question_id,t.created_at
+               FROM community_question_thanks t JOIN community_feed_entries answer ON answer.id=t.answer_id
+               JOIN community_feed_entries question ON question.id=answer.parent_id
+               WHERE question.author_id=? ORDER BY t.created_at DESC,t.answer_id""",
+        )
+        section(
+            "my_question_thanks_received",
+            """SELECT t.answer_id,answer.parent_id AS question_id,t.created_at
+               FROM community_question_thanks t JOIN community_feed_entries answer ON answer.id=t.answer_id
+               WHERE answer.author_id=? ORDER BY t.created_at DESC,t.answer_id""",
+        )
+        section(
             "my_today_preferences",
             "SELECT goals_json,updated_at FROM community_today_preferences WHERE user_id=?",
         )
