@@ -39,3 +39,20 @@
 .today-editorial-date{margin:1rem 0 0;color:#52665e;font-size:1rem;line-height:1.5}
 .today-editorial-date[hidden],.today-event[hidden]{display:none!important}
 .today-event{overflow-wrap:anywhere}
+
+.today-activity{margin-top:1rem;border:1px solid #cedbd3;border-radius:12px;padding:1rem;background:#fff;min-width:0;overflow-wrap:anywhere}
+.today-activity-header{display:flex;align-items:flex-start;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+.today-activity h4{font-size:1.35rem;line-height:1.35;color:#0b2d26;margin:0 0 .4rem}
+.today-activity-header p,.today-activity-status{font-size:1.125rem;line-height:1.6;color:#354e47;margin:0}
+.today-activity-status{margin-top:.75rem}
+.today-activity-header .btn{min-height:44px}
+.today-activity-group{border-top:1px solid #cedbd3;margin-top:1rem;padding-top:1rem}
+.today-activity-group h5{font-size:1.1rem;line-height:1.4;margin:0;color:#0b2d26}
+.today-activity-period{font-size:1rem;color:#52665e;margin:.3rem 0}
+.today-activity-group ul{list-style:none;padding:0;margin:.35rem 0}
+.today-activity-group li{margin:.4rem 0;min-width:0}
+.today-activity-group li small{display:block;color:#52665e;font-size:1rem;margin-top:.5rem}
+.today-activity a{display:flex;align-items:center;min-height:44px;line-height:1.5;color:#145b42;text-decoration:underline;font-size:1.125rem;overflow-wrap:anywhere}
+.today-activity-more{font-weight:600}
+.today-activity :is(a,button):focus-visible{outline:3px solid #0b2d26;outline-offset:3px}
+@media(max-width:420px){.today-activity-header .btn{width:100%}}

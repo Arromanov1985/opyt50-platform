@@ -594,7 +594,7 @@
       const canComment=Boolean(result.can_comment);
       const commentHint=result.post.group_slug&&state.feedCanPublish?'<p class="help">Для комментария вступите в группу. <a href="/community/groups">Открыть группы</a></p>':'<p class="help">Комментировать могут участники с опубликованным профессиональным профилем.</p>';
       const isQuestion=result.post.kind==='question';
-      section.innerHTML='<div class="section-heading"><div><h2>'+(isQuestion?'Вопрос и ответы':'Обсуждение')+'</h2><p>'+esc(result.post.title)+'</p></div><button type="button" class="button secondary compact" data-action="close-feed-thread">Закрыть</button></div>'+(isQuestion?'<div class="question-original"><p class="multiline">'+esc(result.post.body)+'</p></div><p class="help">Делитесь практическим опытом. Благодарность за ответ видят только автор вопроса и автор ответа.</p>':'')+'<div id="feed-comments"></div>'+(canComment?feedForm(true,isQuestion):commentHint);
+      section.innerHTML='<div class="section-heading"><div><h2>'+(isQuestion?'Вопрос и ответы':'Обсуждение')+'</h2><p>'+esc(result.post.title)+'</p></div><button type="button" class="button secondary compact" data-action="close-feed-thread">Закрыть</button></div>'+(isQuestion?'<div class="question-original"><p class="multiline">'+esc(result.post.body)+'</p></div><p class="help">Делитесь практическим опытом. Благодарность за ответ видят только автор вопроса и автор ответа.</p>':'<div class="question-original"><p class="multiline">'+esc(result.post.body)+'</p></div>')+'<div id="feed-comments"></div>'+(canComment?feedForm(true,isQuestion):commentHint);
       if(canComment)bindFeedForm($('#feed-comment-form'),true);
       section.scrollIntoView({block:'start'});
     }
@@ -802,9 +802,12 @@
       loadFeedAlerts().catch(error=>{$('#feed-alerts-list').textContent=error.message;}),
       ...(questionMode?[loadQuestionThanks()]:[])
     ]);
-    const questionId=params.get('question');
-    if(questionMode&&questionId&&/^[a-f0-9]{32}$/i.test(questionId)){
+    const questionId=questionMode?params.get('question'):params.get('thread');
+    if(questionId&&/^[a-f0-9]{32}$/i.test(questionId)){
       await openFeedThread(questionId).catch(error=>notice(error.message,'error'));
+    }else if(['#feed-alerts-list','#question-thanks-list'].includes(location.hash)){
+      const destination=document.getElementById(location.hash.slice(1));
+      if(destination){destination.setAttribute('tabindex','-1');destination.focus();destination.scrollIntoView({block:'start'});}
     }
   }
 

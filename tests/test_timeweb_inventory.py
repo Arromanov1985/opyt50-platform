@@ -109,20 +109,46 @@ def test_app_access_denial_does_not_hide_project_inventory():
 
 @pytest.mark.parametrize("override", [
     {"/api/v1/apps/84": (403, None)},
-    {"/api/v1/apps/84/deploys?limit=5": (403, None)},
     {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "status": "deploy"}})},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "status": "failure"}})},
     {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "commit_sha": "b" * 40}})},
-    {"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
-        {**DEPLOYS["deploys"][0], "status": "failure"}], "meta": {"total": 1}})},
-    {"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
-        {**DEPLOYS["deploys"][0], "ended_at": None}], "meta": {"total": 1}})},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "commit_sha": None}})},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "branch_name": "other"}})},
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "id": 99}})},
     {"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
         {**DEPLOYS["deploys"][0], "app_id": "99"}], "meta": {"total": 1}})},
 ])
-def test_missing_or_conflicting_deployment_evidence_never_confirms_release(override):
+def test_missing_or_conflicting_primary_evidence_never_confirms_expected_release(monkeypatch, capsys, override):
     report, _ = run(override)
     assert complete(report)  # Infrastructure access does not prove deployment provenance.
-    assert not provenance_complete(report)
+    monkeypatch.setenv("TIMEWEB_CLOUD_TOKEN", "synthetic-token")
+    monkeypatch.setenv("EXPECTED_RELEASE_SHA", SHA)
+    monkeypatch.setattr(timeweb_inventory, "inventory", lambda *args: report)
+    assert timeweb_inventory.main() == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert not (payload["release_provenance_verified"] and payload["expected_sha_match"])
+
+
+@pytest.mark.parametrize("override", [
+    {"/api/v1/apps/84": (200, {"app": {**APP_DETAIL["app"], "branch_name": None}}),
+     "/api/v1/apps/84/deploys?limit=5": (200, {"deploys": []})},
+    {"/api/v1/apps/84/deploys?limit=5": (403, None)},
+    {"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
+        {**DEPLOYS["deploys"][0], "ended_at": None}], "meta": {"total": 1}})},
+])
+def test_absent_optional_metadata_requires_active_app_identity_and_exact_expected_sha(monkeypatch, capsys, override):
+    report, _ = run(override)
+    assert provenance_complete(report)
+    assert not report["matching_successful_deploy"]
+    monkeypatch.setenv("TIMEWEB_CLOUD_TOKEN", "synthetic-token")
+    monkeypatch.setenv("EXPECTED_RELEASE_SHA", SHA)
+    monkeypatch.setattr(timeweb_inventory, "inventory", lambda *args: report)
+    assert timeweb_inventory.main() == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["expected_sha_match"] is True
+    monkeypatch.setenv("EXPECTED_RELEASE_SHA", "b" * 40)
+    assert timeweb_inventory.main() == 1
+    assert json.loads(capsys.readouterr().out)["expected_sha_match"] is False
 
 
 def test_provenance_fields_cannot_echo_unvalidated_provider_values():
@@ -144,6 +170,23 @@ def test_mismatched_application_detail_stops_further_application_reads():
     assert not provenance_complete(report)
     assert "/api/v1/apps/84/deploys?limit=5" not in calls
     assert report["app_commit_sha"] is None
+
+
+def test_missing_detail_branch_does_not_erase_conflicting_app_list_branch():
+    app = {**APPS["apps"][0], "branch_name": "other"}
+    detail = {key: value for key, value in APP_DETAIL["app"].items() if key != "branch_name"}
+    report, _ = run({"/api/v1/apps": (200, {"apps": [app], "meta": {"total": 1}}),
+                     "/api/v1/apps/84": (200, {"app": detail})})
+    assert report["app_branch_main"] is False
+    assert report["app_branch_name"] == "other"
+    assert not provenance_complete(report)
+
+
+def test_missing_history_meta_does_not_hide_explicit_wrong_application():
+    report, _ = run({"/api/v1/apps/84/deploys?limit=5": (200, {"deploys": [
+        {**DEPLOYS["deploys"][0], "app_id": "99"}]})})
+    assert report["deploys_app_identity_match"] is False
+    assert not provenance_complete(report)
 
 
 @pytest.mark.parametrize("path", [
@@ -169,3 +212,12 @@ def test_main_checks_expected_commit_not_just_any_successful_release(monkeypatch
     assert payload["release_provenance_verified"] is True
     assert payload["expected_release_sha"] == expected
     assert payload["expected_sha_match"] is (exit_code == 0)
+
+
+@pytest.mark.parametrize("expected", ["", "not-a-commit"])
+def test_main_requires_valid_expected_sha_before_any_api_read(monkeypatch, capsys, expected):
+    monkeypatch.setenv("TIMEWEB_CLOUD_TOKEN", "synthetic-token")
+    monkeypatch.setenv("EXPECTED_RELEASE_SHA", expected)
+    monkeypatch.setattr(timeweb_inventory, "inventory", lambda *args: pytest.fail("must not call provider"))
+    assert timeweb_inventory.main() == 1
+    assert json.loads(capsys.readouterr().out) == {"error": "missing_or_invalid_expected_release_sha"}
