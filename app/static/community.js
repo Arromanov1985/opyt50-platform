@@ -2228,7 +2228,7 @@
     $('#meeting-surface').hidden=true;
     $('#meeting-list').replaceChildren();meetings.items=[];
     $('#meeting-status').textContent='Проверим доступ при возвращении.';
-    if(dialog.dataset.meeting==='1'&&!dialogBusy){dialog.close();$('#community-dialog-content').replaceChildren();}
+    if(dialog.dataset.meeting==='1'){dialog.close();$('#community-dialog-content').replaceChildren();delete dialog.dataset.meeting;}
   }
   async function meetingCheck(epoch=meetings.epoch){
     if(!meetingActive()||epoch!==meetings.epoch)return false;
@@ -2264,7 +2264,7 @@
     }
     const host=item.organizer?.public_id?'<p class="help">Организатор: <a href="/people/'+encodeURIComponent(item.organizer.public_id)+'">'+esc(item.organizer.public_name)+'</a></p>':'';
     const place=item.format==='offline'?esc(item.city)+' · '+esc(item.venue):'Онлайн · отдельная видеокомната не создаётся';
-    return '<article class="panel meeting-card" data-meeting-id="'+esc(item.id)+'"><div class="status-line"><span class="tag">'+esc(meetingCategories[item.category])+'</span>'+((meetings.admin||meetings.view==='mine')?statusBadge(item.status,meetingStates):'')+(item.joined?'<span class="status-badge published">Вы записаны</span>':'')+'</div><h3>'+esc(item.title)+'</h3><p class="meeting-date">'+esc(meetingDate(item))+'</p><p>'+esc(meetingFormats[item.format])+' · '+place+'</p><p class="multiline">'+esc(item.description)+'</p>'+host+(!meetings.admin&&meetings.view!=='mine'?'<p class="help">Свободных мест: '+Number(item.places_left)+' из '+Number(item.capacity)+'</p>':'')+(item.moderation_reason?'<p class="notice warning">'+esc(item.moderation_reason)+'</p>':'')+(meetings.admin?'<p class="help">ID встречи: '+esc(item.id)+'</p>':'')+'<div class="actions">'+actions+'</div></article>';
+    return '<article class="panel meeting-card" data-meeting-id="'+esc(item.id)+'"><div class="status-line"><span class="tag">'+esc(meetingCategories[item.category])+'</span>'+((meetings.admin||meetings.view==='mine')?statusBadge(item.status,meetingStates):'')+(item.joined?'<span class="status-badge published">Вы записаны</span>':'')+'</div><h3>'+esc(item.title)+'</h3><p class="meeting-date">'+esc(meetingDate(item))+'</p><p>'+esc(meetingFormats[item.format])+' · '+place+'</p><p class="multiline">'+esc(item.description)+'</p>'+host+(!meetings.admin&&Number.isInteger(item.places_left)?'<p class="help">Свободных мест: '+Number(item.places_left)+' из '+Number(item.capacity)+'</p>':'')+(item.moderation_reason?'<p class="notice warning">'+esc(item.moderation_reason)+'</p>':'')+(meetings.admin?'<p class="help">ID встречи: '+esc(item.id)+'</p>':'')+'<div class="actions">'+actions+'</div></article>';
   }
   async function loadMeetings(){
     if(!meetingActive())return;
@@ -2344,8 +2344,9 @@
       if(meetings.edit)body.expected_version=meetings.edit.version;
       else body.client_key=meetings.key;
       void meetingMutation(form,async()=>{
-        const result=await api(path,{method:meetings.edit?'PUT':'POST',body});
-        if(!meetingActive())return;
+        const savedEpoch=meetings.epoch;
+        await api(path,{method:meetings.edit?'PUT':'POST',body});
+        if(!await meetingCheck(savedEpoch))return;
         meetings.edit=null;meetings.key=null;meetings.dirty=false;$('#meeting-editor').replaceChildren();
         meetings.view='mine';meetings.page=1;$('#meeting-view').value='mine';$('#meeting-filter').hidden=true;
         notice('Черновик сохранён. Отправьте его на модерацию, когда будете готовы.');
@@ -2373,8 +2374,9 @@
     form.addEventListener('submit',event=>{
       event.preventDefault();
       void meetingMutation(form,async()=>{
+        const submittedEpoch=meetings.epoch;
         await callback(form);
-        if(meetingActive()){dialogBusy=false;closeDialog();delete dialog.dataset.meeting;notice('Действие выполнено.');}
+        if(await meetingCheck(submittedEpoch)){dialogBusy=false;closeDialog();delete dialog.dataset.meeting;notice('Действие выполнено.');}
       });
     });
   }

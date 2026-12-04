@@ -11,7 +11,7 @@ from fastapi import Depends, HTTPException, Query, Request
 from pydantic import Field, StrictBool, field_validator, model_validator
 
 from .community import (
-    CommunityModel, PAGE_SIZE, PUBLIC_JOIN, PUBLIC_VISIBILITY, _active_account,
+    CommunityModel, PAGE_SIZE, _active_account,
     _is_published, _key, _lock_actors, _now, _public_text,
 )
 from .community_feed import _private
@@ -96,10 +96,20 @@ class ReportMeeting(CommunityModel):
 _VISIBLE_SQL = """
 WITH viewer AS (SELECT CAST(? AS INTEGER) AS owner)
 SELECT m.*,p.public_id,p.public_name
-""" + PUBLIC_JOIN + """
+FROM community_profiles p JOIN users u ON u.id=p.user_id
+    LEFT JOIN account_controls ac ON ac.user_id=p.user_id
 JOIN community_meetings m ON m.organizer_id=p.user_id
 CROSS JOIN viewer v
-WHERE """ + PUBLIC_VISIBILITY + """
+WHERE p.status='published' AND p.consent_at IS NOT NULL
+    AND p.consent_content_version=p.content_version
+    AND p.reviewed_content_version=p.content_version
+    AND u.role='candidate' AND COALESCE(ac.status,'active')='active'
+    AND NOT EXISTS (
+        SELECT 1 FROM privacy_rights_requests pr
+        WHERE pr.user_id=p.user_id
+          AND pr.kind IN ('deletion','stop_processing')
+          AND pr.status IN ('received','in_review','completed')
+    )
   AND m.status='published' AND m.consent_at IS NOT NULL AND m.starts_at>?
   AND (?='' OR m.id=?)
   AND (?='' OR m.category=?)
@@ -184,6 +194,8 @@ def _card(db, row, owner, *, private=False):
     item["own"] = int(row["organizer_id"]) == owner
     if private:
         item.update(moderation_reason=row["moderation_reason"], consent_at=row["consent_at"])
+        if item["own"]:
+            item["places_left"] = max(0, int(row["capacity"]) - _count(db, row["id"]))
     else:
         item.update(organizer={"public_id": row["public_id"], "public_name": row["public_name"]},
                     joined=_member(db, row["id"], owner),

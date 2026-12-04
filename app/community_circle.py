@@ -1,7 +1,7 @@
 """Private circle: explicit interests, existing consensual connections and follows."""
 from fastapi import Depends, HTTPException, Query, Request
 
-from .community import PAGE_SIZE, PUBLIC_JOIN, PUBLIC_VISIBILITY, community_activity
+from .community import PAGE_SIZE, community_activity
 from .community_discovery import _recommend_people
 from .community_engagement import _FOLLOWS_SQL
 from .community_feed import _private
@@ -18,9 +18,19 @@ peers AS (
     WHERE c.status='accepted' AND (c.sender_id=v.owner OR c.recipient_id=v.owner)
 )
 SELECT peers.connection_id,p.public_id,p.public_name,p.headline
-""" + PUBLIC_JOIN + """
+FROM community_profiles p JOIN users u ON u.id=p.user_id
+    LEFT JOIN account_controls ac ON ac.user_id=p.user_id
 JOIN peers ON peers.peer_id=p.user_id
-WHERE """ + PUBLIC_VISIBILITY + """
+WHERE p.status='published' AND p.consent_at IS NOT NULL
+    AND p.consent_content_version=p.content_version
+    AND p.reviewed_content_version=p.content_version
+    AND u.role='candidate' AND COALESCE(ac.status,'active')='active'
+    AND NOT EXISTS (
+        SELECT 1 FROM privacy_rights_requests pr
+        WHERE pr.user_id=p.user_id
+          AND pr.kind IN ('deletion','stop_processing')
+          AND pr.status IN ('received','in_review','completed')
+    )
 ORDER BY peers.updated_at DESC,peers.connection_id LIMIT ?
 """
 
