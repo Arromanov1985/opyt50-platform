@@ -56,3 +56,17 @@
 .today-activity-more{font-weight:600}
 .today-activity :is(a,button):focus-visible{outline:3px solid #0b2d26;outline-offset:3px}
 @media(max-width:420px){.today-activity-header .btn{width:100%}}
+
+/* Equal entry paths for work, connection and learning. */
+.today-paths{min-width:0;overflow-wrap:anywhere}
+.today-paths h3{font-size:1.45rem;line-height:1.3;color:#0b2d26;margin:0 0 .45rem}
+.today-paths p{font-size:1.125rem;line-height:1.55;color:#354e47;margin:0}
+.today-path-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.8rem;margin-top:1rem}
+.today-path-grid article{display:flex;flex-direction:column;align-items:flex-start;gap:.65rem;min-width:0;padding:1rem;border:1px solid #cedbd3;border-radius:12px;background:#fff}
+.today-path-grid h4{font-size:1.2rem;line-height:1.4;margin:0;color:#0b2d26}
+.today-path-grid .btn{min-height:44px;max-width:100%;margin-top:auto;white-space:normal;text-align:left;line-height:1.4}
+.today-path-grid a:not(.btn){display:inline-flex;align-items:center;min-height:44px;color:#145b42;text-decoration:underline;font-size:1.0625rem}
+.today-path-grid :is(a,button):focus-visible{outline:3px solid #0b2d26;outline-offset:3px}
+#auth-start{min-height:48px;width:100%;font-size:1rem;max-width:100%}
+.overview-stat-grid[hidden],.candidate-overview-grid[hidden]{display:none!important}
+@media(max-width:420px){.today-path-grid{grid-template-columns:minmax(0,1fr)}.today-path-grid .btn{width:100%;justify-content:flex-start}}

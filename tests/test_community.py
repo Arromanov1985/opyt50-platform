@@ -2555,3 +2555,28 @@ def test_person_passport_opportunities_reuse_private_feed_visibility(community):
     assert {row["id"] for row in employer.get(url).json()["entries"]} == {task["id"]}
     assert mutate(first, "POST", "/api/account/privacy-requests", {"kind":"stop_processing"}).status_code == 201
     assert employer.get(url).json()["entries"] == []
+
+
+def test_interest_only_identity_needs_no_hiring_resume(community):
+    app, clients, ids = community
+    first, second, admin = clients["first"], clients["second"], clients["admin"]
+    before = first.get("/api/me").json()["user"]["profile"]
+    assert not before["profession"] and not before["city"]
+    profile = save(first, public_name="Любитель книг", headline="Книги и путешествия",
+                   about="Люблю читать и обсуждать интересные книги с единомышленниками.",
+                   city="", skills="", goal="exchange")
+    assert profile["status"] == "draft"
+    assert first.get("/api/community/people/"+profile["public_id"]).status_code == 404
+    profile = submit(first, profile)
+    assert profile["status"] == "pending"
+    assert first.get("/api/community/people/"+profile["public_id"]).status_code == 404
+    assert mutate(first,"PUT","/api/community/groups/culture/membership").status_code == 200
+    profile = approve(admin, profile)
+    assert profile["status"] == "published"
+    assert first.get("/api/me").json()["user"]["profile"] == before
+    published = moderate_feed(admin, submit_feed(first, kind="question",
+                                                title="Какую книгу обсудим?", group_slug="culture"))
+    assert second.get("/api/community/feed?group_slug=culture").json()["entries"][0]["id"] == published["id"]
+    with database(app.state.db_path) as db:
+        row = db.execute("SELECT profession,city FROM candidate_profiles WHERE user_id=?", (ids["first"],)).fetchone()
+        assert not row["profession"] and not row["city"]

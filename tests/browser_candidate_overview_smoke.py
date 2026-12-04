@@ -434,6 +434,32 @@ def run_overview(page):
     expect(activity).to_contain_text("Не удалось получить обновления")
     expect(activity).not_to_contain_text("Ваш полезный совет")
     page.unroute("**/api/community/today/activity")
+    # New personal accounts can begin with clubs, with no hiring profile
+    # or publication. Same account returns to Today and can open work later.
+    assert page.request.post(URL + "/api/logout", headers=HEADERS).status == 200
+    page.goto(URL + "/", wait_until="networkidle")
+    page.locator("#register-open").click()
+    page.locator("#auth-start").select_option("communication")
+    page.locator("#auth-name").fill("Учебный участник")
+    page.locator("#auth-email").fill("club-start@example.invalid")
+    page.locator("#auth-password").fill("Synthetic club password 2026!")
+    page.locator("#auth-submit").click()
+    expect(page).to_have_url(re.compile(r"/community/groups\?view=clubs$"))
+    expect(page.locator("#groups-filter")).to_have_value("clubs")
+    member = page.request.get(URL + "/api/me").json()["user"]
+    assert member["role"] == "candidate" and not member["profile"]["profession"]
+    assert not member["profile"]["city"]
+    own = page.request.get(URL + "/api/community/profile").json()
+    assert own["profile"]["version"] == 0 and not own["public_visible"]
+    page.goto(URL + "/#account", wait_until="networkidle")
+    expect(page.locator("#today-paths-title")).to_be_visible()
+    expect(page.locator(".today-path-grid article")).to_have_count(3)
+    expect(page.locator(".overview-stat-grid")).to_be_hidden()
+    expect(page.locator(".today-path-grid a[href='/academy']")).to_be_visible()
+    expect(page.locator(".today-path-grid a[href='/community/profile']")).to_be_visible()
+    page.locator(".today-path-grid button[data-tab='offers']").click()
+    expect(page.locator("#dashboard-main")).to_contain_text("Укажите профессию и город")
+    assert page.request.get(URL + "/api/me").json()["user"]["id"] == member["id"]
     if browser_errors:
         raise AssertionError("Uncaught browser errors: " + " | ".join(browser_errors))
 
