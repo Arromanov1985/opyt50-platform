@@ -204,3 +204,16 @@ body[data-community-page="questions"] .feed-card .actions .text-button{min-heigh
 .question-thanks-item h3{overflow-wrap:anywhere}
 body[data-community-page="questions"] .pager{gap:8px;flex-wrap:wrap}
 body[data-community-page="questions"] .feed-consent{min-height:48px}
+
+/* One catalogue for professional groups and non-work interests. */
+body[data-community-page="groups"] #community-content{font-size:1.125em;min-width:0}
+body[data-community-page="groups"] .section-heading{flex-wrap:wrap}
+body[data-community-page="groups"] .group-card .button{min-height:48px;white-space:normal;max-width:100%}
+body[data-community-page="groups"] #groups-filter{min-height:48px;max-width:100%;width:100%}
+body[data-community-page="groups"] .group-intro .connections-toolbar{align-items:flex-end}
+body[data-community-page="groups"] .connections-toolbar>label{max-width:100%;min-width:0}
+.club-topic{margin-top:1rem;padding:1rem;border:1px solid var(--line);border-radius:12px;background:var(--pale);overflow-wrap:anywhere}
+.club-topic .eyebrow{margin-bottom:.5rem;letter-spacing:.05em}
+.club-topic h3{font-size:1.15em;line-height:1.45;margin-bottom:.5rem}
+.club-topic .button{min-height:48px;max-width:100%;white-space:normal}
+@media(max-width:480px){body[data-community-page="groups"] .connections-toolbar>label{width:100%}.club-topic .button{width:100%}}
