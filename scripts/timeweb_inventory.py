@@ -2,10 +2,13 @@
 
 Output is deliberately redacted: no resource IDs/names, addresses, environment
 variables, API response bodies, credentials or raw exception messages.
+Release provenance is limited to validated commit SHAs, fixed status values,
+timestamps and whether the selected application's branch is main.
 No create/update/delete calls, storage writes or paid-resource provisioning.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import http.client
 import json
 import os
@@ -17,6 +20,12 @@ HOST = "api.timeweb.cloud"
 APP = "opytno-production"
 PROJECT = "Общий проект"
 MAX_RESPONSE = 2 * 1024 * 1024
+APP_STATUSES = frozenset({"active", "paused", "no_paid", "deploy", "failure", "startup_error", "new", "reboot"})
+DEPLOY_STATUSES = frozenset({
+    "created", "started", "preparing_environment", "cloning_code", "installing_dependencies",
+    "building_code", "checking_ssl_certs", "cleaning_up", "running_container", "stopping",
+    "stopped", "failure", "success", "access_error",
+})
 
 
 class InventoryError(ValueError):
@@ -24,7 +33,10 @@ class InventoryError(ValueError):
 
 
 def get_json(token, path):
-    if not re.fullmatch(r"/api/v1/(?:apps|projects|projects/[1-9][0-9]{0,15}/resources/(?:buckets|servers))", path):
+    if not re.fullmatch(
+        r"/api/v1/(?:apps(?:/[1-9][0-9]{0,15}(?:/deploys\?limit=5)?)?"
+        r"|projects(?:/[1-9][0-9]{0,15}/resources/(?:buckets|servers))?)", path
+    ):
         raise InventoryError("Unsupported API path")
     connection = http.client.HTTPSConnection(HOST, timeout=15, context=ssl.create_default_context())
     try:
@@ -77,12 +89,94 @@ def project_id(rows, total, explicit):
     return value
 
 
+def commit_sha(value):
+    return value.lower() if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{40}", value) else None
+
+
+def timestamp(value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})", value
+    ):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc).isoformat()
+    except ValueError:
+        return None
+
+
+def release_provenance(fetch, selected_app, result):
+    """Read only the uniquely selected app; never serialize a provider object.
+
+    The list response can omit deployment fields, so consult the documented
+    app detail and recent deploys endpoints. The documented app commit_sha is
+    the built revision; history and branch metadata supplement that evidence.
+    """
+    app_id = str(selected_app.get("id"))
+    if not re.fullmatch(r"[1-9][0-9]{0,15}", app_id):
+        return
+    status, payload = fetch(f"/api/v1/apps/{app_id}")
+    result["app_details_http"] = status
+    app = payload.get("app") if isinstance(payload, dict) else None
+    if status != 200 or not isinstance(app, dict) or app.get("name") != APP or str(app.get("id")) != app_id:
+        return
+    result["app_details_match"] = True
+    result["app_commit_sha"] = commit_sha(app.get("commit_sha"))
+    app_status = app.get("status")
+    result["app_status"] = app_status if isinstance(app_status, str) and app_status in APP_STATUSES else None
+    branch = app.get("branch_name")
+    detail_branch_main = branch == "main" if isinstance(branch, str) else None
+    # Missing detail metadata must not erase a conflicting list response.
+    if result["app_branch_main"] is False or detail_branch_main is False:
+        result["app_branch_main"] = False
+    elif detail_branch_main is not None:
+        result["app_branch_main"] = detail_branch_main
+    # Do not publish arbitrary repository strings from a provider response.
+    result["app_branch_name"] = (
+        ("main" if result["app_branch_main"] else "other") if result["app_branch_main"] is not None else None
+    )
+    status, payload = fetch(f"/api/v1/apps/{app_id}/deploys?limit=5")
+    result["deploys_http"] = status
+    if status != 200:
+        return
+    rows = payload.get("deploys") if isinstance(payload, dict) else None
+    # This app-scoped endpoint does not need optional collection totals.
+    # Always retain an explicit identity conflict even when meta is omitted.
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        return
+    if any(row.get("app_id") is not None and str(row["app_id"]) != app_id for row in rows):
+        result["deploys_app_identity_match"] = False
+        return
+    result["deploys_app_identity_match"] = (
+        True if rows and all(row.get("app_id") is not None for row in rows) else None
+    )
+    if len(rows) > 5:
+        return
+    for row in rows:
+        deploy_status = row.get("status")
+        result["recent_deploys"].append({
+            "commit_sha": commit_sha(row.get("commit_sha")),
+            "status": deploy_status if isinstance(deploy_status, str) and deploy_status in DEPLOY_STATUSES else None,
+            "started_at": timestamp(row.get("started_at")),
+            "ended_at": timestamp(row.get("ended_at")),
+        })
+    result["matching_successful_deploy"] = any(
+        row["commit_sha"] is not None and row["commit_sha"] == result["app_commit_sha"]
+        and row["status"] == "success" and row["started_at"] is not None
+        and row["ended_at"] is not None and row["ended_at"] >= row["started_at"]
+        for row in result["recent_deploys"]
+    )
+
+
 def inventory(fetch, explicit_project=""):
     result = {
         "projects_http": None, "project_selected": False,
         "apps_http": None, "target_app_found": False,
         "app_branch_main": None, "app_auto_deploy": None,
         "app_cpu_cores": None, "app_ram_mb": None,
+        "app_details_http": None, "app_details_match": False,
+        "app_commit_sha": None, "app_status": None, "app_branch_name": None,
+        "deploys_http": None, "deploys_app_identity_match": None,
+        "recent_deploys": [], "matching_successful_deploy": False,
         "s3_http": None, "s3_resources_present": None,
         "servers_http": None, "server_resources_present": None,
     }
@@ -112,6 +206,7 @@ def inventory(fetch, explicit_project=""):
                     value = config.get(field)
                     if type(value) is int and 1 <= value <= maximum:
                         result[dest] = value
+            release_provenance(fetch, app, result)
     except InventoryError:
         pass
     # Project selection has already been validated. App lookup and project
@@ -138,17 +233,39 @@ def complete(report):
     )
 
 
+def provenance_complete(report):
+    # App.commit_sha is documented as the revision the app was built from.
+    # Some provider responses omit branch/history fields. They cannot replace
+    # the required active, identity-matched app SHA or the expected-SHA check.
+    # An explicitly different branch or application identity remains a blocker.
+    return (
+        report["target_app_found"] and report["app_details_http"] == 200
+        and report["app_details_match"] and report["app_status"] == "active"
+        and report["app_branch_main"] is not False and commit_sha(report["app_commit_sha"]) is not None
+        and report["deploys_app_identity_match"] is not False
+    )
+
+
 def main():
     token = os.environ.get("TIMEWEB_CLOUD_TOKEN", "").strip()
     if not token or any(ord(ch) < 33 or ord(ch) > 126 for ch in token):
         print('{"error":"missing_or_invalid_environment_secret"}')
         return 1
+    expected_value = os.environ.get("EXPECTED_RELEASE_SHA", "").strip()
+    expected_sha = commit_sha(expected_value)
+    if expected_sha is None:
+        print('{"error":"missing_or_invalid_expected_release_sha"}')
+        return 1
     try:
         report = inventory(lambda path: get_json(token, path), os.environ.get("PROJECT_ID", "").strip())
-        # Values are booleans, bounded numeric configuration, HTTP codes or null.
+        # Release strings are independently validated SHAs, enums and UTC timestamps.
         # Never serialize provider response objects, unknown strings, IDs or errors.
-        print(json.dumps({"complete": complete(report), **report}, separators=(",", ":")))
-        return 0 if complete(report) else 1
+        verified = provenance_complete(report)
+        expected_match = report["app_commit_sha"] == expected_sha
+        print(json.dumps({"complete": complete(report), "release_provenance_verified": verified,
+                          "expected_release_sha": expected_sha, "expected_sha_match": expected_match,
+                          **report}, separators=(",", ":")))
+        return 0 if complete(report) and verified and expected_match else 1
     except Exception:
         print('{"error":"inventory_failed"}')
         return 1
