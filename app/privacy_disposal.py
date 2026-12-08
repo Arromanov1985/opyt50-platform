@@ -95,6 +95,7 @@ COMMON_COUNTS = (
         WHERE r.user_id=? AND q.last_error_code='privacy_request'""", "id"),
 )
 CANDIDATE_COUNTS = (
+    ("employer_task_interests", "SELECT COUNT(*) FROM community_employer_task_interests WHERE candidate_id=?", "id"),
     ("professional_profile", "SELECT COUNT(*) FROM candidate_profiles WHERE user_id=?", "id"),
     ("resume", "SELECT COUNT(*) FROM candidate_resume_details WHERE user_id=?", "id"),
     ("qualifications", "SELECT COUNT(*) FROM candidate_resume_qualifications WHERE user_id=?", "id"),
@@ -118,6 +119,8 @@ EMPLOYER_COUNTS = (
     ("employer_task_drafts", "SELECT COUNT(*) FROM community_employer_tasks WHERE employer_id=?", "id"),
     ("employer_task_reviews", """SELECT COUNT(*) FROM community_employer_task_reviews r
         JOIN community_employer_tasks t ON t.id=r.task_id WHERE t.employer_id=?""", "id"),
+    ("employer_task_interests_affected", """SELECT COUNT(*) FROM community_employer_task_interests i
+        JOIN community_employer_tasks t ON t.id=i.task_id WHERE t.employer_id=?""", "id"),
     ("candidate_applications_affected", """SELECT COUNT(*) FROM job_applications a
         JOIN vacancies v ON v.id=a.vacancy_id WHERE v.employer_id=?""", "id"),
     ("invitations", "SELECT COUNT(*) FROM invitations WHERE employer_id=?", "id"),

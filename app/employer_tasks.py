@@ -194,3 +194,6 @@ def install_employer_task_routes(app, community_user, throttle, get_connection, 
 
     install_task_review_routes(app, community_user, throttle, get_connection, allowed,
                                record_security_event, editable)
+    from .employer_task_interests import install_task_interest_routes
+    install_task_interest_routes(app, community_user, throttle, get_connection, allowed,
+                                 record_security_event)

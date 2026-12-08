@@ -36,6 +36,7 @@ COMMUNITY_PRIVATE_ROUTES = {
     "profile": "/api/community/profile",
     "employer_tasks": "/api/community/employer-tasks",
     "employer_task_catalog": "/api/community/task-catalog",
+    "employer_task_interests": "/api/community/task-interests",
     "employer_task_reviews": "/api/admin/community/employer-task-reviews",
     "connections": "/api/community/connections",
     "moderation_profiles": "/api/admin/community/profiles",

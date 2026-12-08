@@ -2092,7 +2092,7 @@ const todayTopics = [
 ];
 const todayGoals = {
   work:{label:'Найти или сменить работу',action:'Посмотреть вакансии по вашему опыту',detail:'Сравните подходящие предложения и выберите следующий шаг.',button:'<button type="button" class="btn btn-outline" data-tab="offers">К вакансиям</button>',prompts:['Какой опыт особенно помогает вам при смене работы?','Что важно узнать о новой компании до собеседования?']},
-  income:{label:'Дополнительный заработок',action:'Выбрать проект или разовую задачу',detail:'Посмотрите существующие предложения участников. Условия сотрудничества уточняются отдельно.',button:'<a class="btn btn-outline" href="/community/projects">Смотреть проекты</a>',prompts:['Какой навык можно применить в разовом проекте?','Что делает проектную работу удобной для вас?']},
+  income:{label:'Дополнительный заработок',action:'Выбрать проект или разовую задачу',detail:'Посмотрите одобренные задачи компаний и предложите свой опыт. Условия и вознаграждение обсуждаются отдельно.',button:'<a class="btn btn-outline" href="/community/task-catalog">Смотреть задачи компаний</a>',prompts:['Какой навык можно применить в разовом проекте?','Что делает проектную работу удобной для вас?']},
   learning:{label:'Учиться новому',action:'Освоить полезный навык',detail:'В Академии можно выбрать урок и заниматься в удобном темпе.',button:'<a class="btn btn-outline" href="/academy">К обучению</a>',prompts:['Чему вы хотели бы научиться в ближайший месяц?','Какой новый инструмент вы недавно освоили?']},
   mentoring:{label:'Передавать свой опыт',action:'Поделиться профессиональными знаниями',detail:'Познакомьтесь с возможностями наставничества и обмена опытом.',button:'<a class="btn btn-outline" href="/community/mentoring">К наставничеству</a>',prompts:['Какой совет вы хотели бы передать молодым коллегам?','Как вы помогаете новичку поверить в свои силы?']},
   communication:{label:'Общаться и знакомиться',action:'Продолжить профессиональное общение',detail:'Откройте свои связи, запросы и разговоры. Знакомства остаются добровольными.',button:'<a class="btn btn-outline" href="/community/connections">Мои связи</a>',prompts:['Что помогает вам находить общий язык с новыми людьми?','Какие темы вам интересно обсуждать с коллегами?']},
@@ -2108,14 +2108,14 @@ function todayDateKey(now = new Date()) {
 function todayHeaderMarkup(now = new Date()) {
   const date = new Intl.DateTimeFormat('ru-RU', {weekday:'long', day:'numeric', month:'long'}).format(now);
   return '<section class="today-heading" aria-labelledby="today-heading-title">' +
-    '<p class="today-date">'+esc(date)+'</p><h3 id="today-heading-title">Сегодня</h3>' +
-    '<p>Посмотрите важные обновления, выберите интересное занятие или сделайте следующий шаг в своём темпе.</p></section>';
+    '<p class="today-date">Сегодня · '+esc(date)+'</p><h3 id="today-heading-title">Мои возможности</h3>' +
+    '<p>Работа, задачи компаний, общение и обучение. Начните с одного полезного шага.</p></section>';
 }
 function todayEntryPathsMarkup() {
   return '<section class="panel today-paths" aria-labelledby="today-paths-title"><h3 id="today-paths-title">Что вам хочется сегодня?</h3>'+
     '<p>Выберите любое направление. Резюме нужно только для поиска работы и откликов.</p>'+
     '<div class="today-path-grid">'+
-    '<article><h4>Работать и зарабатывать</h4><p>Вакансии, подработка и профессиональные проекты.</p><button class="btn btn-primary" type="button" data-tab="offers">К вакансиям</button><a href="/community/projects">Совместные проекты</a></article>'+
+    '<article><h4>Работать и зарабатывать</h4><p>Вакансии, подработка и профессиональные проекты.</p><button class="btn btn-primary" type="button" data-tab="offers">К вакансиям</button><a href="/community/task-catalog">Задачи компаний</a><a href="/community/task-interests">Мои предложения</a></article>'+
     '<article><h4>Общаться и делиться опытом</h4><p>Клубы по интересам, вопросы и знакомства.</p><a class="btn btn-primary" href="/community/circle">Мой круг</a><a href="/community/groups?view=clubs">К клубам</a><a href="/community/meetings">Совместные встречи</a><a href="/community/profile">Представиться сообществу</a></article>'+
     '<article><h4>Учиться и развиваться</h4><p>Бесплатные уроки и полезное чтение в удобном темпе.</p><a class="btn btn-primary" href="/academy">К обучению</a><a href="/journal">Читать журнал</a></article>'+
     '</div></section>';
@@ -2124,10 +2124,11 @@ function todayDailyMarkup(now = new Date()) {
   const day = todayDateKey(now);
   const topic = todayDefaultTopic(day);
   return '<section class="panel today-daily" aria-labelledby="today-daily-title" data-today-day="'+day+'">' +
-    '<div class="today-section-heading"><h3 id="today-daily-title">Время для себя и своего опыта</h3>' +
-    '<p>Не только поиск работы. Выберите то, что интересно вам сегодня.</p></div>' +
+    '<div class="today-section-heading"><h3 id="today-daily-title">Применить опыт и узнать новое</h3>' +
+    '<p>Задачи компаний, ответы участников и полезные материалы — в одном месте.</p></div>' +
     '<div class="today-preferences" data-today-preferences><p role="status">Загружаем настройки интересов…</p></div>' +
     '<div class="today-personal-action" data-today-personal-action hidden></div>' +
+    '<section class="today-task-opportunities" aria-labelledby="today-tasks-title"><div class="today-task-heading"><div><h4 id="today-tasks-title">Задачи компаний</h4><p>Недавно одобренные задачи. Сравните условия и выберите, где пригодится ваш опыт.</p></div><button type="button" class="btn btn-outline" data-today-tasks-refresh>Обновить задачи</button></div><div data-today-tasks-content aria-live="polite" aria-busy="true"><p>Проверяем доступ к задачам…</p></div><div class="today-task-links"><a href="/community/task-catalog">Все задачи и фильтры</a><a href="/community/task-interests">Мои предложения</a></div></section>' +
     '<section class="today-activity" aria-labelledby="today-activity-title"><div class="today-activity-header"><div><h4 id="today-activity-title">Что нового для вас</h4><p>Ваши встречи, ответы, благодарности и свежие обсуждения.</p></div><button type="button" class="btn btn-outline" data-today-activity-refresh>Обновить</button></div><div data-today-activity-content aria-live="polite"><p class="today-activity-status">Загружаем обновления…</p></div></section>' +
     '<p class="today-editorial-date" data-today-editorial-date hidden></p>' +
     '<div class="today-card-grid">' +
@@ -2145,6 +2146,145 @@ function todayDailyMarkup(now = new Date()) {
     '<a href="/community/projects">Совместные проекты</a><a href="/community/mentoring">Наставничество</a>' +
     '<a href="/community/groups?view=clubs">Клубы по интересам</a><a href="/community/recommendations">Моя подборка</a>' +
     '</div></section>';
+}
+
+let todayTasksCleanup = null;
+
+// Reuse the protected catalogue, including its current moderation and account
+// rules. This preview is not a new matching algorithm or a second saved search.
+function loadTodayTasks(surface) {
+  todayTasksCleanup?.();
+  if (!surface || state.user?.role !== 'candidate') return;
+  const owner = String(state.user.id);
+  const root = surface.querySelector('[data-today-tasks-content]');
+  const refreshButton = surface.querySelector('[data-today-tasks-refresh]');
+  if (!root || !refreshButton) return;
+  const lifetime = new AbortController();
+  let generation = 0, request = null;
+  const active = () => surface.isConnected && state.user?.role === 'candidate' &&
+    String(state.user.id) === owner && state.tab === 'overview' &&
+    document.querySelector('#dashboard-main .today-daily') === surface;
+  function status(text, profileLink = false) {
+    const message = document.createElement('p');
+    message.className = 'today-tasks-status';
+    message.textContent = text;
+    root.replaceChildren(message);
+    if (profileLink) {
+      const link = document.createElement('a');
+      link.href = '/community/profile';
+      link.textContent = 'Проверить мой профиль';
+      root.append(link);
+    }
+  }
+  function clear(text) {
+    ++generation;
+    request?.abort();
+    request = null;
+    refreshButton.disabled = false;
+    root.setAttribute('aria-busy','false');
+    status(text);
+  }
+  function cleanup() {
+    clear('Задачи скрыты.');
+    lifetime.abort();
+    if (todayTasksCleanup === cleanup) todayTasksCleanup = null;
+  }
+  todayTasksCleanup = cleanup;
+  const validId = value => typeof value === 'string' && /^[a-f0-9]{32}$/i.test(value);
+  const formats = {online:'Онлайн',offline:'Лично',hybrid:'Смешанный формат'};
+  const commitments = {one_off:'Разовая задача',regular:'Регулярное участие',flexible:'По договорённости'};
+  const excerpt = (value, limit) => {
+    const text = typeof value === 'string' ? value.trim() : '';
+    return text.length > limit ? text.slice(0,limit).trimEnd() + '…' : text;
+  };
+  function paint(data) {
+    if (!Array.isArray(data.tasks)) throw new Error('Не удалось получить задачи.');
+    const tasks = data.tasks.filter(task => task && validId(task.id) &&
+      task.status === 'approved' && typeof task.title === 'string' && task.title.trim()).slice(0,2);
+    if (data.tasks.length && !tasks.length) throw new Error('Не удалось проверить задачи.');
+    if (!tasks.length) {
+      status('Одобренных задач пока нет. Можно посмотреть вакансии, продолжить обучение или вернуться к каталогу позже.');
+      return;
+    }
+    const grid = document.createElement('div');
+    grid.className = 'today-task-grid';
+    for (const task of tasks) {
+      const card = document.createElement('article');
+      card.className = 'today-task-card';
+      card.dataset.todayTask = task.id;
+      const company = document.createElement('p');
+      company.className = 'today-category';
+      company.textContent = excerpt(task.company_name,140);
+      const heading = document.createElement('h5'); heading.textContent = task.title;
+      const conditions = document.createElement('p'); conditions.className = 'today-task-conditions';
+      conditions.textContent = [formats[task.meeting_format], commitments[task.commitment],
+        excerpt(task.city,80)].filter(Boolean).join(' · ');
+      const result = document.createElement('p');
+      result.textContent = excerpt(task.expected_result,180);
+      const link = document.createElement('a'); link.className = 'btn btn-outline';
+      link.href = '/community/task-catalog?task=' + encodeURIComponent(task.id);
+      link.textContent = 'Посмотреть условия';
+      link.setAttribute('aria-label','Посмотреть условия задачи «'+task.title+'»');
+      card.append(company,heading,conditions,result,link); grid.append(card);
+    }
+    root.replaceChildren(grid);
+    const note = document.createElement('p'); note.className = 'today-tasks-note';
+    note.textContent = 'Условия и вознаграждение обсуждаются с компанией. Контакты открываются только по отдельному согласию.';
+    root.append(note);
+  }
+  async function refresh() {
+    if (!active()) { cleanup(); return; }
+    if (document.hidden || request) return;
+    clear('Проверяем доступ к задачам…');
+    const ticket = generation, controller = new AbortController();
+    request = controller;
+    refreshButton.disabled = true;
+    root.setAttribute('aria-busy','true');
+    const timer = setTimeout(()=>controller.abort(),20000);
+    const current = () => ticket === generation && active() && !document.hidden;
+    const options = {cache:'no-store',signal:controller.signal};
+    const sameUser = result => result.user?.role === 'candidate' && String(result.user.id) === owner;
+    try {
+      const before = await api('/api/me',options);
+      if (!current()) return;
+      if (!sameUser(before)) { clear('Аккаунт изменился. Обновите кабинет.'); return; }
+      const data = await api('/api/community/task-catalog',{
+        ...options,headers:{'X-Community-Actor':owner}
+      });
+      if (!current()) return;
+      const after = await api('/api/me',options);
+      if (!current()) return;
+      if (!sameUser(after)) { clear('Аккаунт изменился. Обновите кабинет.'); return; }
+      paint(data);
+    } catch (error) {
+      if (!current()) return;
+      if (error.httpStatus === 403) {
+        status('Каталог пока недоступен для этого аккаунта. Для просмотра нужен активный опубликованный профиль.',true);
+      } else if (error.httpStatus === 401 || error.httpStatus === 409) {
+        status('Не удалось подтвердить аккаунт. Обновите кабинет, чтобы посмотреть задачи.');
+      } else {
+        status('Не удалось получить задачи. Проверьте подключение и нажмите «Обновить задачи».');
+      }
+    } finally {
+      clearTimeout(timer);
+      if (request === controller) {
+        request = null;
+        if (active()) {
+          refreshButton.disabled = false;
+          root.setAttribute('aria-busy','false');
+        }
+      }
+    }
+  }
+  refreshButton.addEventListener('click',refresh,{signal:lifetime.signal});
+  document.addEventListener('visibilitychange',()=>{
+    if (!active()) {cleanup();return;}
+    if (document.hidden) clear('Проверим задачи при возвращении.'); else void refresh();
+  },{signal:lifetime.signal});
+  window.addEventListener('focus',refresh,{signal:lifetime.signal});
+  window.addEventListener('pagehide',()=>clear('Проверим задачи при возвращении.'),{signal:lifetime.signal});
+  window.addEventListener('pageshow',event=>{if(event.persisted)void refresh();},{signal:lifetime.signal});
+  void refresh();
 }
 
 function paintTodayGoals(surface, goals) {
@@ -2536,6 +2676,7 @@ async function loadTodayArticle(surface) {
 }
 
 async function renderCandidate() {
+  todayTasksCleanup?.();
   const nav = [{id:'overview',label:'Сегодня'},{id:'profile',label:'Мой профиль'},{id:'offers',label:'Подходящие вакансии'},{id:'applications',label:'Отклики'},{id:'invitations',label:'Знакомства'},{id:'favorites',label:'Сохранённые'},{id:'changes',label:'Изменения'},{id:'email',label:'Email и доступ'},{id:'security',label:'Безопасность'}];
   if (!nav.some(t => t.id === state.tab)) state.tab = 'overview';
   $('#account-content').innerHTML = `<div class="dashboard-grid">${tabsMarkup(nav,'ЛИЧНЫЙ КАБИНЕТ','Ваши возможности')}<div id="dashboard-main"><div class="loading">Загрузка...</div></div></div>`;
@@ -2729,6 +2870,7 @@ async function renderCandidate() {
       void loadTodayArticle(todaySurface);
       void loadTodayPreferences(todaySurface);
       loadTodayActivity(todaySurface);
+      loadTodayTasks(todaySurface);
     } else if (state.tab === 'profile') target.innerHTML = profileMarkup(state.user.profile, state.user);
     else if (state.tab === 'offers') {
       const {jobs} = await api('/api/candidate/jobs');
@@ -3335,6 +3477,7 @@ async function renderEmployer() {
         <section class="panel dashboard-overview-hero employer-overview-hero">
           <span class="section-kicker">ПРИОРИТЕТ СЕЙЧАС</span>
           <div class="overview-priority"><div><h3>${esc(nextTitle)}</h3><p class="muted">${esc(nextText)}</p></div>${nextAction}</div>
+          <div class="today-task-links"><a href="/community/employer-tasks">Мои задачи компании</a><a href="/community/task-interests">Предложения по проектам</a></div>
         </section>
         ${employerWorkQueueMarkup(workQueue, jobs)}
         ${showDraftReminder ? `<section class="panel employer-draft-reminder">

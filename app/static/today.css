@@ -74,3 +74,25 @@
 #auth-start{min-height:48px;width:100%;font-size:1rem;max-width:100%}
 .overview-stat-grid[hidden],.candidate-overview-grid[hidden]{display:none!important}
 @media(max-width:420px){.today-path-grid{grid-template-columns:minmax(0,1fr)}.today-path-grid .btn{width:100%;justify-content:flex-start}}
+
+/* A small, current view of the existing protected task catalogue. */
+.today-task-opportunities{margin-top:1rem;padding:1rem;border:1px solid #b5d5c3;border-radius:12px;background:#f7faf8;min-width:0;overflow-wrap:anywhere}
+.today-task-heading{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:.8rem}
+.today-task-heading h4{font-size:1.35rem;line-height:1.35;margin:0 0 .4rem;color:#0b2d26}
+.today-task-heading p,.today-tasks-status{font-size:1.125rem;line-height:1.6;color:#354e47;margin:0}
+.today-task-heading>div{flex:1 1 16rem;min-width:0}
+.today-task-heading>.btn{min-height:44px;max-width:100%;white-space:normal;line-height:1.4}
+.today-tasks-status{margin:.75rem 0 0}
+.today-task-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;margin-top:1rem}
+.today-task-card{display:flex;flex-direction:column;align-items:flex-start;gap:.65rem;min-width:0;padding:1rem;border:1px solid #cedbd3;background:#fff;border-radius:12px}
+.today-task-card h5{font-size:1.2rem;line-height:1.4;margin:0;color:#0b2d26}
+.today-task-card p{font-size:1.0625rem;line-height:1.55;margin:0;color:#354e47}
+.today-task-card .today-category{font-size:.875rem;line-height:1.45;color:#52665e}
+.today-task-card .today-task-conditions,.today-tasks-note{font-size:1rem;line-height:1.5;color:#52665e}
+.today-task-card .btn{min-height:44px;max-width:100%;white-space:normal;line-height:1.4;text-align:left;margin-top:auto}
+.today-tasks-note{margin:.75rem 0 0}
+.today-task-links{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem 1.25rem;margin-top:.7rem;min-width:0}
+.today-task-links a,.today-task-opportunities a:not(.btn){display:inline-flex;align-items:center;min-height:44px;font-size:1.0625rem;line-height:1.5;color:#145b42;text-decoration:underline;overflow-wrap:anywhere}
+.today-task-links a:focus-visible,.today-task-opportunities :is(a,button):focus-visible{outline:3px solid #0b2d26;outline-offset:3px}
+@media(max-width:700px){.today-task-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.today-task-heading>.btn,.today-task-card .btn{width:100%;justify-content:flex-start}}
