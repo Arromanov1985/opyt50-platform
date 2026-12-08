@@ -23,6 +23,11 @@ def utc_timestamp() -> str:
 def submit_request(db, user_id: int, kind: str) -> dict:
     if kind not in RIGHTS_KINDS:
         raise ValueError("Unknown privacy request kind")
+    if kind in {"deletion", "stop_processing"}:
+        # Serialize the restriction with professional proposals, publication,
+        # and conversation mutations that check it under the same actor lock.
+        from .community import _lock_actors
+        _lock_actors(db, user_id)
     active = db.execute(
         """SELECT request_key,kind,status,submitted_at,updated_at,closed_at
            FROM privacy_rights_requests

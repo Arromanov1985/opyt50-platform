@@ -39,7 +39,7 @@ def marketplace_action_restricted(db, user_id: int, method: str, path: str) -> b
         safety_action = (
             (method == "DELETE" and path == "/api/community/profile/publication")
             or (method == "DELETE" and len(path.split("/")) == 6
-                and path.split("/")[3] in {"portfolio", "reputation", "author-articles", "courses"}
+                and path.split("/")[3] in {"portfolio", "reputation", "author-articles", "courses", "employer-tasks"}
                 and path.endswith("/publication"))
             or (method == "DELETE" and len(path.split("/")) == 6
                 and path.split("/")[3] == "groups" and path.endswith("/membership"))
@@ -50,6 +50,9 @@ def marketplace_action_restricted(db, user_id: int, method: str, path: str) -> b
                 and ((method == "DELETE" and path.endswith("/rsvp"))
                      or (method == "POST" and path.endswith("/cancel"))))
             or (method == "POST" and path == "/api/community/reports")
+            or (method == "POST" and len(path.split("/")) == 6
+                and path.split("/")[3] == "task-interests" and bool(path.split("/")[4])
+                and path.endswith("/cancel"))
             or (method == "POST" and path.startswith("/api/community/connections/")
                 and path.rsplit("/", 1)[-1] in {"cancel", "block"})
         )

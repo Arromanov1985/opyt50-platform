@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import socket
 import sqlite3
 import subprocess
@@ -24,9 +25,8 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 HEADERS = {"X-Requested-With": "OPYT50"}
 OUTPUT = Path(os.getenv("STAZHNO_COMMUNITY_REVIEW_DIR", "community-review"))
-PASSWORD = "DemoPass2026!"
-PROGRAM_COURSE_KEY = "f2b83525-0a9d-48ed-9f01-21a3288922c0"
-PROGRAM_TEST_SLUG = "course-f2b835250a9d48ed9f0121a3288922c0"
+PROGRAM_COURSE_KEY = str(uuid4())
+PROGRAM_TEST_SLUG = "course-" + PROGRAM_COURSE_KEY.replace("-", "")
 PROGRAM_FIXTURE = {
     "slug":"test-digital-work", "title":"Учебная программа цифровых навыков",
     "description":"Два опубликованных курса для проверки последовательного обучения.",
@@ -69,10 +69,17 @@ def api_profile(page, base, admin, name, headline):
 
 
 def no_overflow(page):
-    assert page.evaluate("""() => {
+    geometry = page.evaluate("""() => {
       const root = document.documentElement;
-      return root.scrollWidth <= root.clientWidth + 2;
-    }"""), "Community page must fit the viewport without horizontal scrolling"
+      const overflowing = [...document.querySelectorAll('body *')].filter(node => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && (box.left < -2 || box.right > root.clientWidth + 2);
+      }).slice(0, 8).map(node => ({tag:node.tagName,id:node.id,className:node.className}));
+      return {scrollWidth:root.scrollWidth,clientWidth:root.clientWidth,overflowing};
+    }""")
+    assert geometry["scrollWidth"] <= geometry["clientWidth"] + 2, (
+        "Community page must fit the viewport without horizontal scrolling: " + json.dumps(geometry)
+    )
 
 
 def capture(page, filename):
@@ -90,7 +97,129 @@ def assert_private_values_absent(text):
         assert value not in text, f"Private account/resume value leaked: {value}"
 
 
-def run_browser(browser, base, database):
+def exercise_task_interest_flow(candidate, employer, admin, base, task_id, errors):
+    """Use a separate fictional participant so the existing circle stays unchanged."""
+    published = api_profile(candidate, base, admin, "Татьяна Проекты", "Эксперт по развитию продаж")
+    owner = employer.context.new_page()
+    owner.on("pageerror", lambda error: errors.append(str(error)))
+    original_viewport = candidate.viewport_size
+    candidate_reading = owner_reading = False
+    try:
+        candidate.bring_to_front()
+        candidate.goto(base + "/community/task-catalog?task=" + task_id, wait_until="networkidle")
+        candidate_reading = candidate.locator("#market-reading-mode").get_attribute("aria-pressed") == "true"
+        if not candidate_reading:
+            candidate.locator("#market-reading-mode").click()
+        candidate.set_viewport_size({"width": 320, "height": 740})
+        task = candidate.locator(f'[data-market-task="{task_id}"]')
+        task.locator("[data-open-proposal]").click()
+        proposal = task.locator(".task-interest-form")
+        note = "Помогу подготовить план изменений. <svg onload=window.taskInterestXss=1>"
+        proposal.locator('[name="note"]').fill(note)
+        expect(proposal.locator('[name="discussion_consent"]')).not_to_be_checked()
+        proposal.locator('[type="submit"]').click()
+        expect(candidate.locator("#market-status")).to_contain_text("Подтвердите передачу предложения")
+        proposal.locator('[name="discussion_consent"]').check()
+        capture(candidate, "task-interest-proposal-320-large.png")
+
+        # A failed request keeps the note and consent for this account; the
+        # browser must not retry the uncertain POST on its own.
+        interest_url = base + "/api/community/task-catalog/" + task_id + "/interest"
+        def fail_proposal(route):
+            route.abort("failed")
+        candidate.route(interest_url, fail_proposal)
+        proposal.locator('[type="submit"]').click()
+        expect(candidate.locator("#market-status")).to_contain_text("Нет подтверждения от сервера")
+        expect(proposal.locator('[name="note"]')).to_have_value(note)
+        expect(proposal.locator('[name="discussion_consent"]')).to_be_checked()
+        candidate.unroute(interest_url, fail_proposal)
+        writes = []
+        candidate.on("request", lambda request: writes.append(request)
+                     if request.url == interest_url and request.method == "POST" else None)
+        with candidate.expect_response(lambda response: response.url == interest_url and response.request.method == "POST") as proposed:
+            proposal.locator('[type="submit"]').evaluate("button => { button.click(); button.click(); }")
+        interest = checked(proposed.value)["interest"]
+        assert interest["status"] == "pending" and interest["can_message"] is False
+        expect(task).to_contain_text("Ожидает решения компании")
+        assert len(writes) == 1, "A double click must create only one task proposal"
+        assert_private_values_absent(proposed.value.text())
+        assert candidate.evaluate("window.taskInterestXss || 0") == 0
+
+        candidate.goto(base + "/community/task-interests", wait_until="networkidle")
+        own = candidate.locator(f'[data-interest-id="{interest["id"]}"]')
+        expect(own).to_contain_text(note)
+        expect(own).to_contain_text("Следующий шаг — решение компании")
+        expect(own.locator('a[href*="?thread="]')).to_have_count(0)
+        capture(candidate, "task-interest-pending-320-large.png")
+
+        owner.bring_to_front()
+        owner.goto(base + "/community/task-interests", wait_until="networkidle")
+        owner_reading = owner.locator("#market-reading-mode").get_attribute("aria-pressed") == "true"
+        if not owner_reading:
+            owner.locator("#market-reading-mode").click()
+        owner.set_viewport_size({"width": 320, "height": 740})
+        incoming = owner.locator(f'[data-interest-id="{interest["id"]}"]')
+        expect(incoming).to_contain_text("Татьяна Проекты")
+        expect(incoming).to_contain_text(note)
+        assert owner.evaluate("window.taskInterestXss || 0") == 0
+        incoming.locator('button[value="accept"]').click()
+        expect(owner.locator("#market-status")).to_contain_text("Подтвердите готовность")
+        incoming.locator('[name="discussion_consent"]').check()
+        capture(owner, "task-interest-employer-consent-320-large.png")
+        with owner.expect_response(lambda response: response.url.endswith(interest["id"] + "/respond") and response.request.method == "POST") as accepted:
+            incoming.locator('button[value="accept"]').click()
+        accepted_interest = checked(accepted.value)["interest"]
+        connection_id = accepted_interest["connection_id"]
+        assert accepted_interest["status"] == "accepted" and accepted_interest["can_message"] is True
+        assert connection_id
+        thread_href = "/community/connections?thread=" + connection_id
+        expect(incoming.locator('a[href*="?thread="]')).to_have_attribute("href", thread_href)
+        incoming.locator('a[href*="?thread="]').click()
+        expect(owner.locator("#community-message-form")).to_be_visible()
+
+        candidate.bring_to_front()
+        candidate.reload(wait_until="networkidle")
+        expect(own).to_contain_text("Взаимный интерес")
+        expect(own.locator('a[href*="?thread="]')).to_have_attribute("href", thread_href)
+        capture(candidate, "task-interest-accepted-320-large.png")
+        candidate.once("dialog", lambda dialog: dialog.accept())
+        with candidate.expect_response(lambda response: response.url.endswith(interest["id"] + "/cancel") and response.request.method == "POST") as cancelled:
+            own.locator("[data-cancel-interest]").click()
+        assert checked(cancelled.value)["interest"]["status"] == "cancelled"
+        expect(own).to_contain_text("Предложение отозвано")
+        expect(own.locator("[data-cancel-interest]")).to_have_count(0)
+        expect(own.locator('a[href*="?thread="]')).to_have_count(0)
+        connection = checked(candidate.request.get(base + "/api/community/connections/" + connection_id))["connection"]
+        assert connection["status"] == "accepted", "Withdrawing a proposal must preserve separately agreed conversations"
+
+        # Withdraw the temporary profile. Own notes remain readable, while the
+        # employer's history must redact the now unavailable participant.
+        checked(candidate.request.delete(base + "/api/community/profile/publication", headers=HEADERS,
+                                         data={"expected_version": published["version"]}))
+        candidate.reload(wait_until="networkidle")
+        expect(own).to_contain_text("Задача сейчас недоступна")
+        expect(own).to_contain_text(note)
+        owner.bring_to_front()
+        owner.goto(base + "/community/task-interests", wait_until="networkidle")
+        expect(incoming).to_contain_text("Участник недоступен")
+        expect(incoming).not_to_contain_text(note)
+        expect(incoming).not_to_contain_text("Татьяна Проекты")
+        expect(incoming.locator('a[href^="/people/"]')).to_have_count(0)
+        capture(owner, "task-interest-unavailable-320-large.png")
+    finally:
+        # Restore preferences in the shared contexts for the remaining smoke.
+        if candidate.locator("#market-reading-mode").count():
+            if (candidate.locator("#market-reading-mode").get_attribute("aria-pressed") == "true") != candidate_reading:
+                candidate.locator("#market-reading-mode").click()
+        if original_viewport:
+            candidate.set_viewport_size(original_viewport)
+        if owner.locator("#market-reading-mode").count():
+            if (owner.locator("#market-reading-mode").get_attribute("aria-pressed") == "true") != owner_reading:
+                owner.locator("#market-reading-mode").click()
+        owner.close()
+
+
+def run_browser(browser, base, database, password):
     errors = []
     contexts = []
 
@@ -102,7 +231,7 @@ def run_browser(browser, base, database):
         if email:
             checked(page.request.post(
                 base + "/api/login", headers=HEADERS,
-                data={"email": email, "password": PASSWORD},
+                data={"email": email, "password": password},
             ))
         return page
 
@@ -121,7 +250,8 @@ def run_browser(browser, base, database):
             task_page.locator("#task-new").click()
             form = task_page.locator("#task-form")
             form.locator('[name="title"]').fill("Настроить складской учёт")
-            form.locator('[name="skills"]').fill("Логистика и учёт")
+            # A long unbroken skill must wrap in cards at narrow widths.
+            form.locator('[name="skills"]').fill("Логистика и учёт " + "Компетенция" * 16)
             form.locator('[name="problem"]').fill("Нужно описать действующие складские процессы.")
             form.locator('[name="expected_result"]').fill("Подготовить понятный план изменений.")
             form.locator('[name="meeting_format"]').select_option("online")
@@ -158,7 +288,7 @@ def run_browser(browser, base, database):
                     assert "Улучшить складской" in response.json()["tasks"][0]["title"]
                     checked(switch_probe.request.post(
                         base + "/api/login", headers=HEADERS,
-                        data={"email":"buhgalter@demo.example","password":PASSWORD},
+                        data={"email":"buhgalter@demo.example","password":password},
                     ))
                     route.fulfill(response=response)
                 switch_probe.route("**/api/community/employer-tasks", switch_during_read)
@@ -178,11 +308,12 @@ def run_browser(browser, base, database):
         login_form = login_probe.locator("#community-login-form")
         expect(login_form).to_be_visible()
         login_form.locator('[name="email"]').fill("manager@demo.example")
-        login_form.locator('[name="password"]').fill(PASSWORD)
+        login_form.locator('[name="password"]').fill(password)
         login_form.locator('[type="submit"]').click()
         expect(login_probe.locator("#community-connections-list")).to_be_visible()
         with sqlite3.connect(database) as db:
             initial_notices = db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0]
+        catalog_security_notices = 0
         session_security_notices = 0
 
         # Existing resumes must never automatically become discoverable people.
@@ -250,6 +381,154 @@ def run_browser(browser, base, database):
             admin.locator("#confirm-community-action").click()
         published = checked(approved.value)["profile"]
         assert published["status"] == "published"
+
+        # Review a synthetic employer task through the real owner/moderator
+        # UI, then verify catalogue filtering and immediate withdrawal.
+        owner_tasks = employer.context.new_page()
+        review_tasks = admin.context.new_page()
+        catalog_tasks = anna.context.new_page()
+        try:
+            catalog_actor = checked(anna.request.get(base + "/api/me"))["user"]["id"]
+            catalog_headers = {"X-Community-Actor": str(catalog_actor)}
+            owner_tasks.bring_to_front()
+            owner_tasks.goto(base + "/community/employer-tasks",wait_until="networkidle")
+            owner_card=owner_tasks.locator("#task-list [data-task-id]").filter(has_text="Улучшить складской учёт")
+            expect(owner_card).to_have_count(1)
+            task_id=owner_card.get_attribute("data-task-id")
+            assert checked(anna.request.get(base+"/api/community/task-catalog", headers=catalog_headers))["tasks"] == []
+            owner_tasks.once("dialog",lambda dialog: dialog.accept())
+            owner_card.locator('[data-action="submit-review"]').click()
+            expect(owner_card).to_contain_text("На проверке")
+            assert checked(anna.request.get(base+"/api/community/task-catalog", headers=catalog_headers))["tasks"] == []
+            review_tasks.bring_to_front()
+            review_tasks.goto(base+"/community/employer-task-reviews",wait_until="networkidle")
+            review_card=review_tasks.locator(f'[data-market-task="{task_id}"]')
+            expect(review_card).to_contain_text("Улучшить складской учёт")
+            review_tasks.once("dialog",lambda dialog: dialog.accept())
+            review_card.locator('button[value="approve"]').click()
+            expect(review_card).to_have_count(0)
+            catalog_tasks.bring_to_front()
+            catalog_tasks.goto(base+"/community/task-catalog",wait_until="networkidle")
+            catalog_card=catalog_tasks.locator(f'[data-market-task="{task_id}"]')
+            expect(catalog_card).to_contain_text("Улучшить складской учёт")
+            # Editing a search must survive revalidation without silently
+            # applying the new draft values or retaining private cards hidden.
+            catalog_tasks.locator("#market-q").fill("Несуществующая компетенция")
+            catalog_tasks.locator("#market-city").fill("Тула")
+            catalog_tasks.locator("#market-format").select_option("online")
+            catalog_tasks.locator("#market-term").select_option("one_off")
+            catalog_tasks.evaluate("window.dispatchEvent(new Event('blur'))")
+            with catalog_tasks.expect_response(lambda r: r.url.startswith(base+"/api/community/task-catalog?") and r.request.method == "GET") as refreshed:
+                catalog_tasks.evaluate("window.dispatchEvent(new Event('focus'))")
+            checked(refreshed.value)
+            expect(catalog_tasks.locator("#market-list")).to_have_attribute("aria-busy", "false")
+            expect(catalog_tasks.locator("#market-q")).to_have_value("Несуществующая компетенция")
+            expect(catalog_tasks.locator("#market-city")).to_have_value("Тула")
+            expect(catalog_card).to_be_visible()
+            # Simulate the visibility event deterministically: a background
+            # tab clears private DOM, then restores this account's input only.
+            catalog_tasks.evaluate("""() => {
+                Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+                document.dispatchEvent(new Event('visibilitychange'));
+            }""")
+            expect(catalog_tasks.locator("#market-list")).to_be_empty()
+            expect(catalog_tasks.locator("#market-controls")).to_be_empty()
+            with catalog_tasks.expect_response(lambda r: r.url.startswith(base+"/api/community/task-catalog?") and r.request.method == "GET") as returned:
+                catalog_tasks.evaluate("""() => {
+                    delete document.hidden;
+                    document.dispatchEvent(new Event('visibilitychange'));
+                }""")
+            checked(returned.value)
+            expect(catalog_tasks.locator("#market-list")).to_have_attribute("aria-busy", "false")
+            expect(catalog_tasks.locator("#market-q")).to_have_value("Несуществующая компетенция")
+            expect(catalog_tasks.locator("#market-city")).to_have_value("Тула")
+            expect(catalog_tasks.locator("#market-format")).to_have_value("online")
+            expect(catalog_tasks.locator("#market-term")).to_have_value("one_off")
+            expect(catalog_card).to_be_visible()
+            catalog_tasks.locator("#market-city").fill("")
+            catalog_tasks.locator("#market-q").press("Enter")
+            expect(catalog_tasks.locator("#market-list")).to_contain_text("По этим условиям задач пока нет.")
+            expect(catalog_tasks.locator("#market-q")).to_have_value("Несуществующая компетенция")
+            catalog_tasks.locator("#market-q").fill("ЛОГИСТИКА")
+            catalog_tasks.locator("#market-q").press("Enter")
+            expect(catalog_card).to_be_visible()
+            catalog_tasks.set_viewport_size({"width":390,"height":844})
+            capture(catalog_tasks,"employer-task-catalog-mobile.png")
+            large_text_before = catalog_tasks.locator("#market-reading-mode").get_attribute("aria-pressed") == "true"
+            if not large_text_before:
+                catalog_tasks.locator("#market-reading-mode").click()
+            expect(catalog_tasks.locator("body")).to_have_class(re.compile(r".*comfortable-view.*"))
+            catalog_tasks.set_viewport_size({"width":320,"height":740})
+            # Exercise the longest visible select label without applying it.
+            catalog_tasks.locator("#market-term").select_option("flexible")
+            capture(catalog_tasks,"employer-task-catalog-320-large.png")
+            for selector in ("#market-q", "#market-city", "#market-format", "#market-term", '#market-filter [type="submit"]'):
+                control = catalog_tasks.locator(selector)
+                control.scroll_into_view_if_needed()
+                expect(control).to_be_visible()
+                expect(control).to_be_enabled()
+                box = control.bounding_box()
+                assert box and box["x"] >= 0 and box["x"] + box["width"] <= 322, "Catalogue controls must fit a 320 CSS px viewport"
+                assert box["height"] >= 44, "Catalogue controls need a usable touch target"
+            catalog_tasks.locator("#market-term").select_option("one_off")
+            catalog_tasks.locator("#market-q").focus()
+            for selector in ("#market-city", "#market-format", "#market-term", '#market-filter [type="submit"]'):
+                catalog_tasks.keyboard.press("Tab")
+                expect(catalog_tasks.locator(selector)).to_be_focused()
+            catalog_tasks.keyboard.press("Enter")
+            expect(catalog_card).to_be_visible()
+            if not large_text_before:
+                catalog_tasks.locator("#market-reading-mode").click()
+            catalog_tasks.set_viewport_size({"width":390,"height":844})
+            # A different candidate in the same cookie jar must not inherit
+            # a previous account's cards or applied/draft search values.
+            with sqlite3.connect(database) as db:
+                assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == initial_notices
+                before_catalog_switch = db.execute("SELECT COALESCE(MAX(id),0) FROM email_outbox").fetchone()[0]
+            try:
+                checked(catalog_tasks.request.post(base + "/api/login", headers=HEADERS,
+                        data={"email":"inzhen@demo.example", "password":password}))
+                with catalog_tasks.expect_response(lambda r: r.url.startswith(base+"/api/community/task-catalog?") and r.request.method == "GET") as switched:
+                    catalog_tasks.evaluate("window.dispatchEvent(new Event('focus'))")
+                assert switched.value.status == 403
+                expect(catalog_tasks.locator("#market-list")).to_have_attribute("aria-busy", "false")
+                expect(catalog_tasks.locator("[data-market-task]")).to_have_count(0)
+                expect(catalog_tasks.locator("body")).not_to_contain_text("Улучшить складской учёт")
+            finally:
+                checked(catalog_tasks.request.post(base + "/api/login", headers=HEADERS,
+                        data={"email":"kladovshik@demo.example", "password":password}))
+            with sqlite3.connect(database) as db:
+                catalog_notices = db.execute(
+                    "SELECT event,to_email FROM email_outbox WHERE id>? ORDER BY id",
+                    (before_catalog_switch,),
+                ).fetchall()
+                # The engineer's account has not used this browser's device
+                # cookie before; the original account has. Only the former
+                # login may enqueue an alert, and no feature mail is allowed.
+                assert catalog_notices == [("new_device_login", "inzhen@demo.example")], catalog_notices
+                catalog_security_notices = len(catalog_notices)
+            with catalog_tasks.expect_response(lambda r: r.url.startswith(base+"/api/community/task-catalog?") and r.request.method == "GET") as restored:
+                catalog_tasks.evaluate("window.dispatchEvent(new Event('focus'))")
+            checked(restored.value)
+            expect(catalog_tasks.locator("#market-list")).to_have_attribute("aria-busy", "false")
+            for selector in ("#market-q", "#market-city", "#market-format", "#market-term"):
+                expect(catalog_tasks.locator(selector)).to_have_value("")
+            expect(catalog_card).to_be_visible()
+            exercise_task_interest_flow(login_probe, employer, admin, base, task_id, errors)
+            owner_tasks.bring_to_front()
+            owner_tasks.reload(wait_until="networkidle")
+            expect(owner_card).to_contain_text("В каталоге")
+            owner_tasks.once("dialog",lambda dialog: dialog.accept())
+            owner_card.locator('[data-action="withdraw-review"]').click()
+            expect(owner_card).to_contain_text("Отозвано")
+            catalog_tasks.bring_to_front()
+            catalog_tasks.reload(wait_until="networkidle")
+            expect(catalog_card).to_have_count(0)
+            assert visitor.request.get(base+"/api/community/task-catalog").status == 401
+        finally:
+            catalog_tasks.close()
+            review_tasks.close()
+            owner_tasks.close()
 
         public_response = visitor.request.get(base + "/people/" + person_id)
         assert public_response.status == 200, public_response.text()
@@ -596,7 +875,7 @@ def run_browser(browser, base, database):
         # passport remains open. A focus event must revalidate before reuse.
         with sqlite3.connect(database) as db:
             before_session_notices = db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0]
-            assert before_session_notices == initial_notices
+            assert before_session_notices == initial_notices + catalog_security_notices
             before_device_notices = db.execute(
                 "SELECT COUNT(*) FROM email_outbox WHERE event='new_device_login'"
             ).fetchone()[0]
@@ -621,7 +900,7 @@ def run_browser(browser, base, database):
         expect(session_probe.locator("#person-opportunities [data-action='person-opportunities-login']")).to_be_visible()
         expect(session_offer).to_have_count(0)
         checked(other_tab.request.post(base + "/api/login", headers=HEADERS,
-                data={"email":"company@demo.example","password":PASSWORD}))
+                data={"email":"company@demo.example","password":password}))
         session_probe.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))")
         expect(session_offer).to_be_visible()
         expect(session_offer.locator('[data-action="respond-opportunity"]')).to_be_visible()
@@ -720,9 +999,32 @@ def run_browser(browser, base, database):
         anna.goto(base + "/community/connections", wait_until="networkidle")
         incoming = anna.locator(f'#community-connections-list [data-connection-id="{connection_id}"]')
         expect(incoming).to_contain_text("Борис Проекты")
-        with anna.expect_response(lambda r: r.url.endswith(connection_id + "/respond") and r.request.method == "POST") as accepted:
-            incoming.locator('[data-action="accept-connection"]').click()
-        assert checked(accepted.value)["connection"]["status"] == "accepted"
+        # A task proposal can point to an older pending acquaintance outside
+        # the current list page. Hide only that list row: detail and consent
+        # remain real server requests, and no extra relationships are created.
+        connection_list_url = re.compile(re.escape(base) + r"/api/community/connections(?:\?.*)?$")
+        def pending_outside_list_page(route):
+            response = route.fetch()
+            data = checked(response)
+            data["connections"] = [row for row in data["connections"] if row["id"] != connection_id]
+            route.fulfill(response=response, body=json.dumps(data, ensure_ascii=False))
+        anna.route(connection_list_url, pending_outside_list_page)
+        try:
+            anna.goto(base + "/community/connections?thread=" + connection_id, wait_until="networkidle")
+            expect(incoming).to_have_count(0)
+            detail = anna.locator("#community-thread")
+            expect(detail).to_contain_text("Борис Проекты")
+            expect(detail).to_contain_text("Хочу обсудить обучение коллег работе на складе.")
+            expect(detail.locator('[data-action="accept-connection"]')).to_be_visible()
+            expect(detail.locator('[data-action="decline-connection"]')).to_be_visible()
+            expect(detail.locator("#community-message-form")).to_have_count(0)
+            capture(anna, "community-pending-deep-link.png")
+            with anna.expect_response(lambda r: r.url.endswith(connection_id + "/respond") and r.request.method == "POST") as accepted:
+                detail.locator('[data-action="accept-connection"]').click()
+            assert checked(accepted.value)["connection"]["status"] == "accepted"
+            expect(detail.locator("#community-message-form")).to_be_visible()
+        finally:
+            anna.unroute(connection_list_url, pending_outside_list_page)
 
         # One private circle, without a second social graph or automatic messaging.
         anna.bring_to_front()
@@ -1046,11 +1348,11 @@ def run_browser(browser, base, database):
         expect(admin.locator(".studio-catalog")).to_contain_text("Искусственный интеллект с нуля")
         capture(admin, "course-studio-overview-mobile.png")
         # Pin the fictional course ID for the test-only editorial program.
-        def fixed_course_key(route):
+        def program_course_key(route):
             payload = route.request.post_data_json
             payload["client_key"] = PROGRAM_COURSE_KEY
             route.continue_(post_data=json.dumps(payload))
-        admin.route(base + "/api/community/courses", fixed_course_key, times=1)
+        admin.route(base + "/api/community/courses", program_course_key, times=1)
         with admin.expect_response(lambda r: r.url.endswith("/api/community/courses") and r.request.method == "POST") as made:
             admin.locator('[data-studio="new"]').click()
         course = checked(made.value)["course"]
@@ -1439,7 +1741,7 @@ def run_browser(browser, base, database):
             data={"expected_version": published["version"], "publish_consent": True},
         ).status == 409, "A stale tab must not republish after withdrawal"
         with sqlite3.connect(database) as db:
-            assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == initial_notices + session_security_notices
+            assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == initial_notices + catalog_security_notices + session_security_notices
         # A stored published status is not permission to share an inaccessible profile.
         outsider.goto(base + "/community/profile", wait_until="networkidle")
         expect(outsider.locator('[data-action="share-profile"]')).to_be_visible()
@@ -1482,6 +1784,25 @@ def run_browser(browser, base, database):
             context.close()
 
 
+def seed_temporary_database(database, env, password):
+    """Replace all fixture credentials before this fresh database is served."""
+    if Path(database).exists():
+        raise ValueError("Community smoke requires a fresh temporary database")
+    # The legacy fixture seeder has no password override. Its output stays
+    # captured, and its initial credentials are replaced before uvicorn starts.
+    subprocess.run([sys.executable, "scripts/seed_demo.py", "--db", database],
+                   cwd=ROOT, env=env, check=True, capture_output=True)
+    sys.path.insert(0, str(ROOT))
+    from app.security import make_password_hash
+
+    with sqlite3.connect(database) as db:
+        users = db.execute("SELECT id FROM users ORDER BY id").fetchall()
+        if len(users) != 6:
+            raise RuntimeError("Unexpected community smoke fixture account count")
+        db.executemany("UPDATE users SET password_hash=? WHERE id=?",
+                       [(make_password_hash(password), row[0]) for row in users])
+
+
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with socket.socket() as port_socket:
@@ -1490,14 +1811,14 @@ def main():
     base = f"http://127.0.0.1:{port}"
     with tempfile.TemporaryDirectory(prefix="stazhno-community-smoke-") as temporary:
         database = str(Path(temporary) / "community.db")
+        password = secrets.token_urlsafe(32)
         env = dict(os.environ, OPYT50_DB_PATH=database, OPYT50_ENV="development",
                    OPYT50_PREVIEW_SEED_DEMO="0", OPYT50_COOKIE_SECURE="0",
                    OPYT50_MAIL_WORKER_ENABLED="0", OPYT50_ADMIN_MFA_MODE="off",
                    OPYT50_SMTP_HOST="", OPYT50_MAIL_FROM="", OPYT50_PUBLIC_URL="",
                    OPYT50_PREVIEW_PASSWORD="", OPYT50_ALLOWED_HOSTS="")
         env.pop("DATABASE_URL", None)
-        subprocess.run([sys.executable, "scripts/seed_demo.py", "--db", database],
-                       cwd=ROOT, env=env, check=True, capture_output=True)
+        seed_temporary_database(database, env, password)
         log_path = Path(temporary) / "uvicorn.log"
         with log_path.open("w", encoding="utf-8") as log:
             server = subprocess.Popen(
@@ -1523,7 +1844,7 @@ def main():
                         launch_options["executable_path"] = os.environ["PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"]
                     browser = playwright.chromium.launch(**launch_options)
                     try:
-                        run_browser(browser, base, database)
+                        run_browser(browser, base, database, password)
                     finally:
                         browser.close()
             except Exception:

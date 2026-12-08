@@ -13,7 +13,7 @@ def test_postgres_schema_contains_core_and_release02_tables():
             "account_controls", "email_tokens", "email_outbox",
             "vacancy_updates", "vacancy_update_recipients", "community_read_state", "community_feed_entries",
             "community_feed_follows", "community_feed_alert_reads", "community_feed_reports", "community_opportunities",
-            "community_saved_entries", "community_discovery_preferences", "community_today_preferences", "editorial_calendar", "community_meetings", "community_meeting_rsvps", "community_question_thanks", "community_employer_tasks", "community_portfolio_entries", "community_recommendations", "community_group_memberships", "community_group_posts", "community_author_articles", "academy_courses", "academy_media", "academy_media_renditions"}.issubset(names)
+            "community_saved_entries", "community_discovery_preferences", "community_today_preferences", "editorial_calendar", "community_meetings", "community_meeting_rsvps", "community_question_thanks", "community_employer_tasks", "community_employer_task_reviews", "community_employer_task_interests", "community_portfolio_entries", "community_recommendations", "community_group_memberships", "community_group_posts", "community_author_articles", "academy_courses", "academy_media", "academy_media_renditions"}.issubset(names)
 
 
 def test_no_sqlite_only_ddl_is_emitted():
@@ -31,3 +31,8 @@ def test_schema_preserves_key_privacy_and_uniqueness_constraints():
     assert "invitation_id INTEGER NOT NULL UNIQUE" in sql
     assert "share_consent INTEGER NOT NULL DEFAULT 0" in sql
     assert "contact_shared INTEGER NOT NULL DEFAULT 0" in sql
+    assert "UNIQUE(task_id,candidate_id,task_version,review_version)" in sql
+    interest_table = sql.split("CREATE TABLE IF NOT EXISTS community_employer_task_interests", 1)[1].split(";", 1)[0]
+    assert "task_id TEXT NOT NULL REFERENCES community_employer_tasks(id) ON DELETE CASCADE" in interest_table
+    assert "candidate_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE" in interest_table
+    assert "connection_id TEXT REFERENCES community_connections(id) ON DELETE SET NULL" in interest_table

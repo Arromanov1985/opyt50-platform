@@ -224,6 +224,120 @@ def exercise_saved_searches(page):
     expect(panel.locator("#saved-search-message")).to_have_text("Поиск удалён.")
 
 
+def exercise_task_opportunities(page):
+    """Check the private preview contract separately from real catalogue API tests."""
+    user = page.request.get(URL + "/api/me").json()["user"]
+    root = page.locator("[data-today-tasks-content]")
+    refresh = page.locator("[data-today-tasks-refresh]")
+    expect(root).to_contain_text("активный опубликованный профиль")
+    expect(root.get_by_role("link", name="Проверить мой профиль")).to_have_attribute(
+        "href", "/community/profile"
+    )
+    expect(page.locator(".today-task-links a[href='/community/task-interests']")).to_be_visible()
+
+    def task(task_id, title, status="approved"):
+        return {"id":task_id, "title":title, "status":status,
+                "company_name":"Учебная компания", "expected_result":"Понятный план работы отдела",
+                "meeting_format":"online", "commitment":"one_off", "city":"Москва"}
+
+    tasks = [task("0"*32, "Неодобренный черновик", "pending"),
+             task("8"*32, "Настроить продажи <img src=x onerror=alert(1)>"),
+             task("9"*32, "Обучить команду работе с заказами"),
+             task("a"*32, "Третья задача за пределами обзора")]
+    requested_actors = []
+
+    def catalogue(route):
+        requested_actors.append(route.request.headers.get("x-community-actor"))
+        route.fulfill(json={"tasks":tasks, "page":1, "has_more":False})
+
+    page.route("**/api/community/task-catalog", catalogue)
+    refresh.click()
+    cards = root.locator("[data-today-task]")
+    expect(cards).to_have_count(2)
+    expect(root).to_contain_text("Настроить продажи <img src=x onerror=alert(1)>")
+    expect(root.locator("img")).to_have_count(0)
+    expect(root).not_to_contain_text("Неодобренный черновик")
+    expect(root).not_to_contain_text("Третья задача за пределами обзора")
+    expect(cards.first.locator("a")).to_have_attribute(
+        "href", "/community/task-catalog?task=" + "8"*32
+    )
+    assert requested_actors and set(requested_actors) == {str(user["id"])}, \
+        "Every catalogue read must carry this dashboard's actor"
+    expect(root).not_to_contain_text("подходящ")
+    refresh.focus()
+    page.keyboard.press("Tab")
+    expect(cards.first.locator("a")).to_be_focused()
+    page.set_viewport_size({"width":320,"height":844})
+    page.locator("#reading-mode-toggle").click()
+    assert root.evaluate("element => element.scrollWidth <= element.clientWidth + 3"), \
+        "Project opportunities must reflow at 320px with large text"
+    assert cards.first.locator("a").bounding_box()["height"] >= 44
+    page.locator("#reading-mode-toggle").click()
+    page.set_viewport_size({"width":390,"height":844})
+
+    # A failed refresh must remove old private cards and must not claim an empty catalogue.
+    page.unroute("**/api/community/task-catalog", catalogue)
+    page.route("**/api/community/task-catalog", lambda route: route.fulfill(
+        status=503,json={"detail":"Учебный сетевой сбой"}
+    ))
+    refresh.click()
+    expect(root).to_contain_text("Не удалось получить задачи")
+    expect(cards).to_have_count(0)
+    expect(root).not_to_contain_text("Одобренных задач пока нет")
+    page.unroute("**/api/community/task-catalog")
+    page.route("**/api/community/task-catalog", lambda route: route.fulfill(
+        json={"tasks":[task("0"*32, "Неодобренный черновик", "pending")],"page":1,"has_more":False}
+    ))
+    refresh.click()
+    expect(root).to_contain_text("Не удалось получить задачи")
+    expect(root).not_to_contain_text("Одобренных задач пока нет")
+    expect(cards).to_have_count(0)
+    page.unroute("**/api/community/task-catalog")
+    page.route("**/api/community/task-catalog", lambda route: route.fulfill(
+        json={"tasks":[],"page":1,"has_more":False}
+    ))
+    refresh.click()
+    expect(root).to_contain_text("Одобренных задач пока нет")
+    page.unroute("**/api/community/task-catalog")
+
+    # The response may belong to a session changed after the read was authorized.
+    changed = {"value":False}
+
+    def changing_catalogue(route):
+        changed["value"] = True
+        route.fulfill(json={"tasks":tasks,"page":1,"has_more":False})
+
+    def changing_session(route):
+        route.fulfill(json={"user":{**user, "id":user["id"]+100000} if changed["value"] else user})
+
+    page.route("**/api/community/task-catalog", changing_catalogue)
+    page.route("**/api/me", changing_session)
+    refresh.click()
+    expect(root).to_contain_text("Аккаунт изменился")
+    expect(cards).to_have_count(0)
+    page.unroute("**/api/me", changing_session)
+    page.unroute("**/api/community/task-catalog", changing_catalogue)
+
+    page.route("**/api/community/task-catalog", catalogue)
+    refresh.click()
+    expect(cards).to_have_count(2)
+    page.evaluate("""() => {
+      Object.defineProperty(document, 'hidden', {configurable:true, value:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    expect(cards).to_have_count(0)
+    expect(root).to_contain_text("Проверим задачи при возвращении")
+    page.evaluate("""() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    expect(cards).to_have_count(2)
+    page.unroute("**/api/community/task-catalog", catalogue)
+    refresh.click()
+    expect(root).to_contain_text("активный опубликованный профиль")
+    expect(cards).to_have_count(0)
+
+
 def run_overview(page):
     browser_errors = []
     page.on("pageerror", lambda error: browser_errors.append(str(error)))
@@ -269,7 +383,7 @@ def run_overview(page):
     expect(dashboard.locator(".overview-priority [data-action='open-candidate-invitations']")).to_be_visible()
     expect(dashboard.locator(".candidate-status-row")).to_contain_text("Подтвердите email")
     expect(dashboard).to_contain_text("ВАШ СЛЕДУЮЩИЙ ШАГ")
-    expect(dashboard.locator("#today-heading-title")).to_have_text("Сегодня")
+    expect(dashboard.locator("#today-heading-title")).to_have_text("Мои возможности")
     expect(dashboard.locator(".today-date")).not_to_have_text("")
     expect(dashboard.locator(".today-card")).to_have_count(3)
     expect(dashboard.locator("[data-today-article-link]")).to_have_attribute("href", re.compile(r"^/journal/[a-z0-9-]+$"))
@@ -392,6 +506,7 @@ def run_overview(page):
     preferences.locator("button[type=submit]").click()
     expect(preferences.locator("[role=status]")).to_contain_text("Настройки удалены")
     expect(page.locator("[data-today-personal-action]")).to_be_hidden()
+    exercise_task_opportunities(page)
     # Deterministic UI contract for an approved editorial response. Real API
     # publication/visibility is covered by the separate SQLite/PG regressions.
     page.route("**/api/public/today/editorial", lambda route: route.fulfill(json={

@@ -276,6 +276,36 @@ COMMUNITY_DDL = (
         UNIQUE(employer_id,client_key)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_community_employer_tasks_owner ON community_employer_tasks(employer_id,updated_at,id)",
+    """CREATE TABLE IF NOT EXISTS community_employer_task_reviews (
+        task_id TEXT PRIMARY KEY REFERENCES community_employer_tasks(id) ON DELETE CASCADE,
+        task_version INTEGER NOT NULL CHECK(task_version>=1),
+        version INTEGER NOT NULL CHECK(version>=1),
+        company_name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','hidden','withdrawn')),
+        consent_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        reviewed_at TEXT,
+        reason TEXT NOT NULL DEFAULT ''
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_employer_task_reviews_queue ON community_employer_task_reviews(status,updated_at,task_id)",
+    """CREATE TABLE IF NOT EXISTS community_employer_task_interests (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL REFERENCES community_employer_tasks(id) ON DELETE CASCADE,
+        candidate_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        task_version INTEGER NOT NULL CHECK(task_version>=1),
+        review_version INTEGER NOT NULL CHECK(review_version>=1),
+        note TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','accepted','declined','cancelled')),
+        version INTEGER NOT NULL DEFAULT 1 CHECK(version>=1),
+        discussion_consent_at TEXT NOT NULL,
+        employer_consent_at TEXT,
+        connection_id TEXT REFERENCES community_connections(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(task_id,candidate_id,task_version,review_version)
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_task_interests_candidate ON community_employer_task_interests(candidate_id,updated_at,id)",
+    "CREATE INDEX IF NOT EXISTS idx_task_interests_task ON community_employer_task_interests(task_id,updated_at,id)",
     """CREATE TABLE IF NOT EXISTS community_opportunities (
         entry_id TEXT PRIMARY KEY REFERENCES community_feed_entries(id) ON DELETE CASCADE,
         intent TEXT NOT NULL CHECK(intent IN ('offer','seek','organize','join')),
@@ -1263,7 +1293,7 @@ def install_community_routes(app) -> None:
     install_portfolio_routes(app, community_user, throttle, get_connection, allowed, record_security_event)
 
     from .employer_tasks import install_employer_task_routes
-    install_employer_task_routes(app, community_user, throttle, get_connection, allowed)
+    install_employer_task_routes(app, community_user, throttle, get_connection, allowed, record_security_event)
 
     from .today_preferences import install_today_preferences
     install_today_preferences(app, community_user, throttle, get_connection, allowed)
