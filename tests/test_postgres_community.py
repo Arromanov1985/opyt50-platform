@@ -210,6 +210,30 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
         assert _checked(candidate.request("DELETE", thank_url, headers=today_headers, json={}))["thanked"] is False
         assert _checked(other.get(activity_url, headers=other_headers))["thanks"]["entries"] == []
         assert _checked(other.get("/api/community/questions/thanks", headers=other_headers))["entries"] == []
+        # Review only an explicitly consented, current task revision in the
+        # same isolated PostgreSQL workflow used for the other community APIs.
+        restored_task = _checked(employer.put(task_url+"/"+task["id"]+"/state", headers=task_headers,
+                                 json={"state":"draft","expected_version":archived_task["version"]}))["task"]
+        company_name = _checked(employer.get(task_url))["company_name"]
+        review_url = task_url+"/"+task["id"]+"/publication"
+        submitted_review = _checked(employer.post(review_url, headers=task_headers,
+                           json={"expected_version":restored_task["version"],"expected_review_version":0,
+                                 "company_name":company_name,"publish_consent":True}))["review"]
+        assert _checked(candidate.get("/api/community/task-catalog"))["tasks"] == []
+        admin_headers = {**XHR,"X-Community-Actor":str(_checked(admin.get("/api/me"))["user"]["id"])}
+        review = _checked(admin.patch("/api/admin/community/employer-task-reviews/"+task["id"],
+                          headers=admin_headers, json={"expected_version":restored_task["version"],
+                          "expected_review_version":submitted_review["version"],"decision":"approve"}))["review"]
+        assert review["status"] == "approved"
+        assert _checked(candidate.get("/api/community/task-catalog",params={"q":"ЛОГИСТИКА"}))["tasks"][0]["id"] == task["id"]
+        changed = _checked(employer.put(task_url+"/"+task["id"],headers=task_headers,
+                           json={**task_fields,"title":"Новая редакция аудита",
+                                 "expected_version":restored_task["version"]}))["task"]
+        assert changed["version"] == restored_task["version"]+1
+        assert _checked(candidate.get("/api/community/task-catalog"))["tasks"] == []
+        assert admin.patch("/api/admin/community/employer-task-reviews/"+task["id"],
+                           headers=admin_headers,json={"expected_version":restored_task["version"],
+                           "expected_review_version":review["version"],"decision":"hide","reason":"Уточнить текст"}).status_code == 409
         listing = _checked(visitor.get("/api/community/people", params={"q": "НАСТАВНИК", "city": "МОСКВА"}))
         assert listing["total"] >= 1
         assert all(person["city"] == "Москва" for person in listing["people"])

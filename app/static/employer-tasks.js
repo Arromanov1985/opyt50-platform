@@ -8,6 +8,8 @@
   const formats={online:'Онлайн',offline:'Лично',hybrid:'Смешанный'};
   const commitments={one_off:'Разовая задача',regular:'Регулярное участие',flexible:'По договорённости'};
   let actor=null, rows=[], editable=false, limit=30, editor=null, dirty=false, ready=false;
+  let reviews={}, companyName='';
+  const reviewLabels={pending:'На проверке',approved:'В каталоге',rejected:'Нужна доработка',hidden:'Скрыто модератором',withdrawn:'Отозвано',stale:'Нужна новая проверка'};
   let epoch=0, check=null, pending=null;
   const message=(text,error=false)=>{const node=$('#task-status');node.textContent=text;node.className=error?'notice error':'help';};
   async function api(path,method='GET',body,owner=actor){
@@ -46,7 +48,7 @@
     ++epoch;check=null;ready=false;root.hidden=true;root.replaceChildren();access.replaceChildren();
   }
   function clearOwner(){
-    actor=null;rows=[];editor=null;dirty=false;editable=false;pending=null;
+    actor=null;rows=[];editor=null;dirty=false;editable=false;pending=null;reviews={};companyName='';
   }
   function gate(text){
     root.hidden=true;root.replaceChildren();
@@ -77,8 +79,8 @@
         if(ticket!==epoch||document.hidden)return;
         if(!isOwner(confirmed,owner)){sessionChanged();return;}
         if(!Array.isArray(data.tasks))throw new Error('Не удалось получить список задач.');
-        rows=data.tasks;editable=data.can_edit===true;limit=data.limit;
-        ready=true;message(editable?'Черновики видны только вашей компании.':
+        rows=data.tasks;editable=data.can_edit===true;limit=data.limit;reviews=data.reviews||{};companyName=String(data.company_name||'');
+        ready=true;message(editable?'Сохранённые задачи приватны до отдельной отправки и одобрения.':
           data.has_company?'Редактирование временно ограничено. Черновики доступны для чтения.':'Заполните профиль компании, чтобы создавать задачи.');
         draw();
       }catch(error){
@@ -102,10 +104,19 @@
   function select(name,label,values){
     return '<div class="field"><label for="task-'+name+'">'+label+'</label><select id="task-'+name+'" name="'+name+'" required>'+Object.entries(values).map(([value,label])=>'<option value="'+value+'"'+(editor.values[name]===value?' selected':'')+'>'+esc(label)+'</option>').join('')+'</select></div>';
   }
+  function reviewStatus(t){
+    const r=reviews[t.id];
+    return !r?'draft':r.task_version!==t.version||r.company_name!==companyName?'stale':r.status;
+  }
   function card(t){
-    const id=esc(t.id), archived=t.state==='archived';
-    return '<article class="panel task-card" data-task-id="'+id+'"><span class="tag">'+(archived?'В архиве':'Черновик')+'</span><h3>'+esc(t.title)+'</h3><p class="help">'+esc(formats[t.meeting_format]||'')+' · '+esc(commitments[t.commitment]||'')+'</p><p class="multiline">'+esc(t.expected_result)+'</p>'+
-      (editable?'<div class="actions">'+(archived?'':'<button class="button primary compact" type="button" data-action="edit" data-id="'+id+'">Редактировать</button>')+'<button class="button secondary compact" type="button" data-action="'+(archived?'restore':'archive')+'" data-id="'+id+'">'+(archived?'Восстановить':'В архив')+'</button></div>':'')+'</article>';
+    const id=esc(t.id), archived=t.state==='archived',r=reviews[t.id],status=reviewStatus(t);
+    const live=['pending','approved'].includes(status);
+    const reviewAction=!archived&&editable&&!live?'<button class="button secondary compact" type="button" data-action="submit-review" data-id="'+id+'">Отправить на проверку</button>':'';
+    const withdraw=r&&['pending','approved'].includes(r.status)?'<button class="button secondary compact" type="button" data-action="withdraw-review" data-id="'+id+'">Отозвать размещение</button>':'';
+    return '<article class="panel task-card" data-task-id="'+id+'"><span class="tag">'+esc(archived?'В архиве':reviewLabels[status]||'Черновик')+'</span><h3>'+esc(t.title)+'</h3><p class="help">'+esc(formats[t.meeting_format]||'')+' · '+esc(commitments[t.commitment]||'')+'</p><p class="multiline">'+esc(t.expected_result)+'</p>'+
+      (r?.reason&&status!=='stale'?'<p class="help">'+esc(r.reason)+'</p>':'')+
+      '<details><summary>Все условия сохранённой задачи</summary><p><strong>Компания:</strong> '+esc(companyName)+'</p><p class="multiline"><strong>Навыки:</strong> '+esc(t.skills)+'</p><p class="multiline"><strong>Проблема:</strong> '+esc(t.problem)+'</p><p>Город: '+esc(t.city||'Не указан')+'</p><p class="multiline">Условия: '+esc(t.terms||'По договорённости')+'</p></details>'+
+      '<div class="actions">'+(editable?(archived?'':'<button class="button primary compact" type="button" data-action="edit" data-id="'+id+'">Редактировать</button>')+'<button class="button secondary compact" type="button" data-action="'+(archived?'restore':'archive')+'" data-id="'+id+'">'+(archived?'Восстановить':'В архив')+'</button>':'')+reviewAction+withdraw+'</div></article>';
   }
   function draw(){
     if(!ready||document.hidden)return;
@@ -122,7 +133,7 @@
     rows=[task,...rows.filter(row=>row.id!==task.id)].sort((a,b)=>b.updated_at.localeCompare(a.updated_at)||b.id.localeCompare(a.id));
   }
   async function mutate(path,method,body,kind){
-    if(pending||!ready||!editable||document.hidden)return;
+    if(pending||!ready||(!editable&&kind!=='withdraw-review')||document.hidden)return;
     const owner=actor,ticket=epoch,token={};
     pending=token;draw();message('Сохраняем…');
     try{
@@ -133,9 +144,10 @@
       if(!isOwner(confirmed,owner)){sessionChanged();return;}
       if(!data.task)throw new Error('Сервер не подтвердил сохранение. Обновите список.');
       upsert(data.task);
+      if(data.review)reviews[data.task.id]=data.review;
       if(kind==='save'){editor=null;dirty=false;}
       if(kind==='archive'&&editor?.id===data.task.id){editor=null;dirty=false;}
-      message(kind==='save'?'Черновик сохранён. Он не опубликован.':kind==='archive'?'Задача перенесена в архив.':'Задача восстановлена.');
+      message(kind==='save'?'Редакция сохранена. Изменённый текст требует новой проверки.':kind==='archive'?'Задача перенесена в архив.':kind==='submit-review'?'Редакция отправлена на проверку.':kind==='withdraw-review'?'Размещение отозвано.':'Задача восстановлена.');
     }catch(error){
       if(ticket===epoch&&actor===owner&&!document.hidden){
         // Even an error may arrive after another window changed the session.
@@ -182,7 +194,24 @@
       editor={id:null,client_key:crypto.randomUUID(),values:blank()};dirty=false;draw();$('#task-title')?.focus();return;
     }
     if(button.id==='task-cancel'){if(discard()){editor=null;dirty=false;draw();}return;}
-    const task=rows.find(row=>row.id===button.dataset.id);if(!task||!editable)return;
+    const task=rows.find(row=>row.id===button.dataset.id);if(!task)return;
+    const reviewAction=button.dataset.action;
+    if(reviewAction==='submit-review'||reviewAction==='withdraw-review'){
+      const withdraw=reviewAction==='withdraw-review';
+      if(!withdraw&&!editable)return;
+      if(!withdraw&&editor?.id===task.id&&dirty){message('Сначала сохраните изменения задачи.',true);return;}
+      const r=reviews[task.id], body={expected_version:task.version,expected_review_version:r?.version||0};
+      const text=withdraw?'Отозвать отправленную редакцию? Она исчезнет из каталога и очереди проверки.':
+        ['Отправить эту сохранённую редакцию на проверку? После одобрения она будет видна специалистам с опубликованным профилем.',
+         'Компания: '+companyName,'Название: '+task.title,'Навыки: '+task.skills,'Проблема: '+task.problem,'Результат: '+task.expected_result,
+         'Формат: '+formats[task.meeting_format],'Участие: '+commitments[task.commitment],'Город: '+(task.city||'Не указан'),'Условия: '+(task.terms||'По договорённости'),
+         'Подтверждаю согласие на показ именно этой редакции после проверки.'].join('\n\n');
+      if(!window.confirm(text))return;
+      mutate(base+'/'+encodeURIComponent(task.id)+'/publication',withdraw?'DELETE':'POST',
+        withdraw?body:{...body,company_name:companyName,publish_consent:true},reviewAction);
+      return;
+    }
+    if(!editable)return;
     if(button.dataset.action==='edit'){
       if(!discard())return;editor={id:task.id,version:task.version,values:editFields(task)};dirty=false;draw();$('#task-title')?.focus();return;
     }
