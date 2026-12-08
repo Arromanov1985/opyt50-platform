@@ -313,6 +313,7 @@ def run_browser(browser, base, database, password):
         expect(login_probe.locator("#community-connections-list")).to_be_visible()
         with sqlite3.connect(database) as db:
             initial_notices = db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0]
+        catalog_security_notices = 0
         session_security_notices = 0
 
         # Existing resumes must never automatically become discoverable people.
@@ -481,6 +482,9 @@ def run_browser(browser, base, database, password):
             catalog_tasks.set_viewport_size({"width":390,"height":844})
             # A different candidate in the same cookie jar must not inherit
             # a previous account's cards or applied/draft search values.
+            with sqlite3.connect(database) as db:
+                assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == initial_notices
+                before_catalog_switch = db.execute("SELECT COALESCE(MAX(id),0) FROM email_outbox").fetchone()[0]
             try:
                 checked(catalog_tasks.request.post(base + "/api/login", headers=HEADERS,
                         data={"email":"inzhen@demo.example", "password":password}))
@@ -493,6 +497,16 @@ def run_browser(browser, base, database, password):
             finally:
                 checked(catalog_tasks.request.post(base + "/api/login", headers=HEADERS,
                         data={"email":"kladovshik@demo.example", "password":password}))
+            with sqlite3.connect(database) as db:
+                catalog_notices = db.execute(
+                    "SELECT event,to_email FROM email_outbox WHERE id>? ORDER BY id",
+                    (before_catalog_switch,),
+                ).fetchall()
+                # The engineer's account has not used this browser's device
+                # cookie before; the original account has. Only the former
+                # login may enqueue an alert, and no feature mail is allowed.
+                assert catalog_notices == [("new_device_login", "inzhen@demo.example")], catalog_notices
+                catalog_security_notices = len(catalog_notices)
             with catalog_tasks.expect_response(lambda r: r.url.startswith(base+"/api/community/task-catalog?") and r.request.method == "GET") as restored:
                 catalog_tasks.evaluate("window.dispatchEvent(new Event('focus'))")
             checked(restored.value)
@@ -861,7 +875,7 @@ def run_browser(browser, base, database, password):
         # passport remains open. A focus event must revalidate before reuse.
         with sqlite3.connect(database) as db:
             before_session_notices = db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0]
-            assert before_session_notices == initial_notices
+            assert before_session_notices == initial_notices + catalog_security_notices
             before_device_notices = db.execute(
                 "SELECT COUNT(*) FROM email_outbox WHERE event='new_device_login'"
             ).fetchone()[0]
@@ -1727,7 +1741,7 @@ def run_browser(browser, base, database, password):
             data={"expected_version": published["version"], "publish_consent": True},
         ).status == 409, "A stale tab must not republish after withdrawal"
         with sqlite3.connect(database) as db:
-            assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == initial_notices + session_security_notices
+            assert db.execute("SELECT COUNT(*) FROM email_outbox").fetchone()[0] == initial_notices + catalog_security_notices + session_security_notices
         # A stored published status is not permission to share an inaccessible profile.
         outsider.goto(base + "/community/profile", wait_until="networkidle")
         expect(outsider.locator('[data-action="share-profile"]')).to_be_visible()
