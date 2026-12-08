@@ -301,6 +301,13 @@ def build_personal_data_snapshot(db, user_id: int) -> dict:
                       state,version,created_at,updated_at
                FROM community_employer_tasks WHERE employer_id=? ORDER BY updated_at DESC,id DESC""",
         )
+        section(
+            "my_employer_task_reviews",
+            """SELECT r.task_id,r.task_version,r.version,r.company_name,r.status,r.consent_at,
+                      r.updated_at,r.reviewed_at,r.reason
+               FROM community_employer_task_reviews r JOIN community_employer_tasks t ON t.id=r.task_id
+               WHERE t.employer_id=? ORDER BY r.updated_at DESC,r.task_id DESC""",
+        )
         # Do not export candidate IDs, contact details or applicant profiles.
         section(
             "my_invitation_actions",

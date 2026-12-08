@@ -55,9 +55,10 @@
       "tables": [
         "employer_profiles",
         "employer_public_profiles",
-        "community_employer_tasks"
+        "community_employer_tasks",
+        "community_employer_task_reviews"
       ],
-      "purpose": "Карточка работодателя и приватные черновики проектных задач",
+      "purpose": "Карточка работодателя, черновики задач и согласие/модерация их текущих редакций",
       "start_event": "account_termination_or_goal_achieved",
       "systems": [
         "primary_database",

@@ -116,6 +116,8 @@ EMPLOYER_COUNTS = (
     ("open_vacancies", "SELECT COUNT(*) FROM vacancies WHERE employer_id=? AND status='open'", "id"),
     ("vacancy_drafts", "SELECT COUNT(*) FROM vacancy_drafts WHERE employer_id=?", "id"),
     ("employer_task_drafts", "SELECT COUNT(*) FROM community_employer_tasks WHERE employer_id=?", "id"),
+    ("employer_task_reviews", """SELECT COUNT(*) FROM community_employer_task_reviews r
+        JOIN community_employer_tasks t ON t.id=r.task_id WHERE t.employer_id=?""", "id"),
     ("candidate_applications_affected", """SELECT COUNT(*) FROM job_applications a
         JOIN vacancies v ON v.id=a.vacancy_id WHERE v.employer_id=?""", "id"),
     ("invitations", "SELECT COUNT(*) FROM invitations WHERE employer_id=?", "id"),
