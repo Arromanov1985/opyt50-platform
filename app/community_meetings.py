@@ -91,37 +91,49 @@ class ReportMeeting(CommunityModel):
     details: str = Field(default="", max_length=900)
 
 
-# Visibility is applied before pagination, not in the browser. Own/RSVP
-# history is deliberately separate from the current visible catalogue.
+# One visibility predicate serves the catalogue and the private Today summary.
+# The summary can check whether an owner's future RSVP became unavailable, but
+# never projects that row's content. Both ownership and visibility precede LIMIT.
 _VISIBLE_SQL = """
-WITH viewer AS (SELECT CAST(? AS INTEGER) AS owner)
-SELECT m.*,p.public_id,p.public_name
-FROM community_profiles p JOIN users u ON u.id=p.user_id
+WITH viewer AS (SELECT CAST(? AS INTEGER) AS owner),
+meeting_visibility AS (
+SELECT m.*,p.public_id,p.public_name,
+  CASE WHEN p.status='published' AND p.consent_at IS NOT NULL
+      AND p.consent_content_version=p.content_version
+      AND p.reviewed_content_version=p.content_version
+      AND u.role='candidate' AND COALESCE(ac.status,'active')='active'
+      AND NOT EXISTS (
+          SELECT 1 FROM privacy_rights_requests pr
+          WHERE pr.user_id=p.user_id
+            AND pr.kind IN ('deletion','stop_processing')
+            AND pr.status IN ('received','in_review','completed')
+      )
+      AND m.status='published' AND m.consent_at IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM community_connections c
+          WHERE c.status='blocked' AND
+          ((c.sender_id=v.owner AND c.recipient_id=m.organizer_id) OR
+           (c.recipient_id=v.owner AND c.sender_id=m.organizer_id))
+      )
+    THEN 1 ELSE 0 END AS visible
+FROM community_meetings m
+    LEFT JOIN community_profiles p ON p.user_id=m.organizer_id
+    LEFT JOIN users u ON u.id=p.user_id
     LEFT JOIN account_controls ac ON ac.user_id=p.user_id
-JOIN community_meetings m ON m.organizer_id=p.user_id
 CROSS JOIN viewer v
-WHERE p.status='published' AND p.consent_at IS NOT NULL
-    AND p.consent_content_version=p.content_version
-    AND p.reviewed_content_version=p.content_version
-    AND u.role='candidate' AND COALESCE(ac.status,'active')='active'
-    AND NOT EXISTS (
-        SELECT 1 FROM privacy_rights_requests pr
-        WHERE pr.user_id=p.user_id
-          AND pr.kind IN ('deletion','stop_processing')
-          AND pr.status IN ('received','in_review','completed')
-    )
-  AND m.status='published' AND m.consent_at IS NOT NULL AND m.starts_at>?
+WHERE m.starts_at>?
+  AND (?=0 OR EXISTS (
+      SELECT 1 FROM community_meeting_rsvps r
+      WHERE r.meeting_id=m.id AND r.user_id=v.owner
+  ))
+)
+SELECT * FROM meeting_visibility m
+WHERE m.visible=?
   AND (?='' OR m.id=?)
   AND (?='' OR m.category=?)
   AND (?='' OR m.format=?)
   AND (?='' OR unicode_fold(m.city)=?)
   AND (?='' OR instr(unicode_fold(m.title),?)>0 OR instr(unicode_fold(m.description),?)>0)
-  AND NOT EXISTS (
-      SELECT 1 FROM community_connections c
-      WHERE c.status='blocked' AND
-      ((c.sender_id=v.owner AND c.recipient_id=m.organizer_id) OR
-       (c.recipient_id=v.owner AND c.sender_id=m.organizer_id))
-  )
 ORDER BY m.starts_at,m.id LIMIT ? OFFSET ?
 """
 
@@ -157,11 +169,33 @@ def _version(row, expected):
         raise HTTPException(409, "Встреча изменилась. Обновите список перед действием")
 
 
-def _visible(db, owner, *, meeting_id="", category="", fmt="", city="", q="", page=1):
+def _meeting_rows(db, owner, *, meeting_id="", category="", fmt="", city="", q="",
+                  page=1, joined_only=False, available=True, limit=PAGE_SIZE + 1,
+                  now=None):
     return db.execute(_VISIBLE_SQL, (
-        owner, _now(), meeting_id, meeting_id, category, category, fmt, fmt,
-        city, city, q, q, q, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE,
+        owner, now if now is not None else _now(), int(joined_only), int(available),
+        meeting_id, meeting_id, category, category, fmt, fmt,
+        city, city, q, q, q, limit, (page - 1) * PAGE_SIZE,
     )).fetchall()
+
+
+def _visible(db, owner, *, meeting_id="", category="", fmt="", city="", q="", page=1):
+    return _meeting_rows(db, owner, meeting_id=meeting_id, category=category,
+                         fmt=fmt, city=city, q=q, page=page)
+
+
+def today_meetings(db, owner):
+    """Bounded private view of existing RSVPs; reading does not change them."""
+    limit, now = 3, _now()
+    visible = _meeting_rows(db, owner, joined_only=True, limit=limit + 1, now=now)
+    unavailable = _meeting_rows(db, owner, joined_only=True, available=False,
+                                limit=1, now=now)
+    return {
+        "entries": [{key: row[key] for key in ("id", "title", "starts_at", "format", "city")}
+                    for row in visible[:limit]],
+        "has_more": len(visible) > limit,
+        "has_unavailable": bool(unavailable),
+    }
 
 
 def _member(db, meeting_id, owner):

@@ -270,6 +270,12 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
             "expected_version":approved["version"],"join_consent":True}))["meeting"]
         assert joined["joined"] and joined["places_left"] == 1
         assert _checked(other.get(meeting_url,headers=other_headers,params={"view":"joined"}))["entries"][0]["id"] == meeting["id"]
+        today_meetings = _checked(other.get(activity_url, headers=other_headers))["meetings"]
+        assert today_meetings == {
+            "entries": [{key: approved[key] for key in ("id", "title", "starts_at", "format", "city")}],
+            "has_more": False, "has_unavailable": False,
+        }
+        assert _checked(candidate.get(activity_url, headers=today_headers))["meetings"]["entries"] == []
         # A retained PostgreSQL RSVP still occupies its seat while an account is
         # disabled; reactivation must not restore an uncounted reservation.
         status_path = "/api/admin/users/" + other_headers["X-Community-Actor"] + "/status"
@@ -287,7 +293,13 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
         assert restored["joined"] and restored["places_left"] == 1
         _checked(candidate.post(meeting_path+"/cancel",headers=today_headers,json={"expected_version":approved["version"]}))
         assert _checked(other.get(meeting_url,headers=other_headers,params={"view":"joined"}))["entries"][0]["status"] == "cancelled"
+        assert _checked(other.get(activity_url, headers=other_headers))["meetings"] == {
+            "entries": [], "has_more": False, "has_unavailable": True,
+        }
         _checked(other.delete(meeting_path+"/rsvp",headers=other_headers))
+        assert _checked(other.get(activity_url, headers=other_headers))["meetings"] == {
+            "entries": [], "has_more": False, "has_unavailable": False,
+        }
         key = str(uuid4())
 
         def send():

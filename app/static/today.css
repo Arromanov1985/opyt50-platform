@@ -54,6 +54,10 @@
 .today-activity-group li small{display:block;color:#52665e;font-size:1rem;margin-top:.5rem}
 .today-activity a{display:flex;align-items:center;min-height:44px;line-height:1.5;color:#145b42;text-decoration:underline;font-size:1.125rem;overflow-wrap:anywhere}
 .today-activity-more{font-weight:600}
+.today-meetings li{padding:.75rem 0;border-bottom:1px solid #e1e9e4}
+.today-meeting-title,.today-meetings time{display:block;font-size:1.125rem;line-height:1.5;color:#0b2d26}
+.today-meetings time{margin-top:.3rem;color:#354e47}
+.today-meeting-notice{margin:.75rem 0;padding:.75rem;border-left:3px solid #52665e;background:#f7faf8;color:#354e47;font-size:1.125rem;line-height:1.6}
 .today-activity :is(a,button):focus-visible{outline:3px solid #0b2d26;outline-offset:3px}
 @media(max-width:420px){.today-activity-header .btn{width:100%}}
 
