@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Depends, HTTPException, Request
 
 from .community_feed import _private, _visible
+from .community_meetings import today_meetings
 
 RECENT_DAYS = 7
 MAX_REPLIES = 2
@@ -55,4 +56,5 @@ def install_today_activity(app, community_user, get_connection, reader, allowed)
                 "group_slug": item["group_slug"], "group_name": item["group_name"],
                 "published_at": item["published_at"],
             }),
+            "meetings": today_meetings(db, owner),
         })

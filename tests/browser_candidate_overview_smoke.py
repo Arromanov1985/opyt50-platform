@@ -420,6 +420,16 @@ def run_overview(page):
         "replies":{"entries":[{"post_id":root_id,"title":"Ответ на ваш вопрос","reply_id":"2"*32}],"has_more":False},
         "thanks":{"entries":[{"post_id":root_id,"title":"Ваш полезный совет","answer_id":"3"*32}],"has_more":False},
         "groups":{"entries":[{"post_id":root_id,"title":"Интересная поездка","group_name":"Путешествия и прогулки","group_slug":"travel"}],"has_more":False},
+        "meetings":{"entries":[
+            {"id":"4"*32,"title":"Прогулка по вечерней Москве",
+             "starts_at":"2030-12-05T21:15:00.000000+00:00","format":"offline","city":"Москва"},
+            {"id":"5"*32,"title":"Книжный клуб <img src=x onerror=alert(1)>",
+             "starts_at":"2030-12-07T10:00:00.000000+00:00","format":"online","city":""},
+            {"id":"6"*32,"title":"Обсуждение путешествия и очень длинного маршрута по городу",
+             "starts_at":"2030-12-08T10:00:00.000000+00:00","format":"offline","city":"Екатеринбург"},
+            {"id":"7"*32,"title":"Четвёртая встреча за пределами сводки",
+             "starts_at":"2030-12-09T10:00:00.000000+00:00","format":"online","city":""},
+        ],"has_more":True,"has_unavailable":True},
     }))
     page.reload()
     activity = page.locator("[data-today-activity-content]")
@@ -428,11 +438,72 @@ def run_overview(page):
     expect(activity.get_by_role("link",name="Ваш полезный совет")).to_have_attribute("href","/community/questions?question="+root_id)
     expect(activity.get_by_role("link",name="Интересная поездка")).to_have_attribute("href","/community/feed?group=travel&thread="+root_id)
     expect(page.locator("a[href='/academy?view=active']")).to_be_visible()
+    meetings = activity.locator("[data-today-meetings]")
+    expect(meetings.get_by_role("heading",name="Ваши ближайшие встречи")).to_be_visible()
+    expect(meetings.locator("li")).to_have_count(3)
+    expect(meetings).to_contain_text("Прогулка по вечерней Москве")
+    expect(meetings).to_contain_text("Книжный клуб <img src=x onerror=alert(1)>")
+    expect(meetings.locator("img")).to_have_count(0)
+    expect(meetings).not_to_contain_text("Четвёртая встреча за пределами сводки")
+    expect(meetings.locator("time").first).to_have_attribute(
+        "datetime", "2030-12-05T21:15:00.000000+00:00"
+    )
+    # The browser is deliberately outside Moscow. 21:15 UTC is 00:15 the next
+    # day in Moscow, not 13:15 in the configured Los Angeles browser timezone.
+    expect(meetings.locator("time").first).to_contain_text("00:15")
+    expect(meetings.locator("time").first).to_contain_text("6 декабря 2030")
+    expect(meetings).to_contain_text(re.compile("мск", re.IGNORECASE))
+    expect(meetings).to_contain_text("Онлайн")
+    expect(meetings).to_contain_text("Москва")
+    expect(meetings).to_contain_text("отменённые или недоступные")
+    meetings_link = meetings.get_by_role("link",name="Мои записи на встречи")
+    expect(meetings_link).to_have_attribute("href","/community/meetings?view=joined")
+    page.locator("[data-today-activity-refresh]").focus()
+    for _ in range(12):
+        page.keyboard.press("Tab")
+        if meetings_link.evaluate("element => element === document.activeElement"):
+            break
+    expect(meetings_link).to_be_focused()
+    page.set_viewport_size({"width":320,"height":844})
+    page.locator("#reading-mode-toggle").click()
+    assert meetings.evaluate("element => element.scrollWidth <= element.clientWidth + 3"), \
+        "Personal meeting summary must reflow at 320px with large text"
+    assert meetings_link.bounding_box()["height"] >= 44
+    page.locator("#reading-mode-toggle").click()
+    page.set_viewport_size({"width":390,"height":844})
     page.unroute("**/api/community/today/activity")
     page.route("**/api/community/today/activity",lambda route:route.fulfill(status=503,json={"detail":"Тестовый сбой"}))
     page.locator("[data-today-activity-refresh]").click()
     expect(activity).to_contain_text("Не удалось получить обновления")
     expect(activity).not_to_contain_text("Ваш полезный совет")
+    expect(activity).not_to_contain_text("Прогулка по вечерней Москве")
+    expect(meetings).to_have_count(0)
+    page.unroute("**/api/community/today/activity")
+    page.route("**/api/community/today/activity",lambda route:route.fulfill(json={
+        "recent_days":7,
+        "replies":{"entries":[],"has_more":False},
+        "thanks":{"entries":[],"has_more":False},
+        "groups":{"entries":[],"has_more":False},
+        "meetings":{"entries":[],"has_more":False,"has_unavailable":True},
+    }))
+    page.locator("[data-today-activity-refresh]").click()
+    expect(meetings).to_be_visible()
+    expect(meetings.locator("li")).to_have_count(0)
+    expect(meetings).to_contain_text("отменённые или недоступные")
+    expect(meetings_link).to_be_visible()
+    expect(activity).not_to_contain_text("Прогулка по вечерней Москве")
+    page.unroute("**/api/community/today/activity")
+    page.route("**/api/community/today/activity",lambda route:route.fulfill(json={
+        "recent_days":7,
+        "replies":{"entries":[],"has_more":False},
+        "thanks":{"entries":[],"has_more":False},
+        "groups":{"entries":[],"has_more":False},
+        "meetings":{"entries":[],"has_more":False,"has_unavailable":False},
+    }))
+    page.locator("[data-today-activity-refresh]").click()
+    expect(activity).to_contain_text("Пока нет предстоящих записей на встречи")
+    expect(meetings).to_have_count(0)
+    expect(activity).not_to_contain_text("отменённые или недоступные")
     page.unroute("**/api/community/today/activity")
     # New personal accounts can begin with clubs, with no hiring profile
     # or publication. Same account returns to Today and can open work later.
@@ -512,7 +583,10 @@ def main():
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
                 try:
-                    context = browser.new_context(viewport={"width": 1280, "height": 820}, locale="ru-RU")
+                    context = browser.new_context(
+                        viewport={"width": 1280, "height": 820}, locale="ru-RU",
+                        timezone_id="America/Los_Angeles",
+                    )
                     page = context.new_page()
                     try:
                         run_overview(page)

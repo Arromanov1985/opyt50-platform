@@ -2128,7 +2128,7 @@ function todayDailyMarkup(now = new Date()) {
     '<p>Не только поиск работы. Выберите то, что интересно вам сегодня.</p></div>' +
     '<div class="today-preferences" data-today-preferences><p role="status">Загружаем настройки интересов…</p></div>' +
     '<div class="today-personal-action" data-today-personal-action hidden></div>' +
-    '<section class="today-activity" aria-labelledby="today-activity-title"><div class="today-activity-header"><div><h4 id="today-activity-title">Что нового для вас</h4><p>Ответы, благодарности и свежие обсуждения.</p></div><button type="button" class="btn btn-outline" data-today-activity-refresh>Обновить</button></div><div data-today-activity-content aria-live="polite"><p class="today-activity-status">Загружаем обновления…</p></div></section>' +
+    '<section class="today-activity" aria-labelledby="today-activity-title"><div class="today-activity-header"><div><h4 id="today-activity-title">Что нового для вас</h4><p>Ваши встречи, ответы, благодарности и свежие обсуждения.</p></div><button type="button" class="btn btn-outline" data-today-activity-refresh>Обновить</button></div><div data-today-activity-content aria-live="polite"><p class="today-activity-status">Загружаем обновления…</p></div></section>' +
     '<p class="today-editorial-date" data-today-editorial-date hidden></p>' +
     '<div class="today-card-grid">' +
     '<article class="today-card"><span class="today-category">ПОЛЕЗНОЕ ЧТЕНИЕ</span>' +
@@ -2337,6 +2337,50 @@ function loadTodayActivity(surface) {
     ];
     const fragment = document.createDocumentFragment();
     let shown = 0;
+    const meetings = data.meetings || {};
+    const upcoming = Array.isArray(meetings.entries) ? meetings.entries.filter(item =>
+      item && validId(item.id) && typeof item.title === 'string' && item.title.trim() &&
+      typeof item.starts_at === 'string' && Number.isFinite(Date.parse(item.starts_at)) &&
+      ['offline','online'].includes(item.format)).slice(0,3) : [];
+    if (upcoming.length || meetings.has_unavailable === true) {
+      const section = document.createElement('section');
+      section.className = 'today-activity-group today-meetings';
+      section.dataset.todayMeetings = '';
+      const heading = document.createElement('h5'); heading.textContent = 'Ваши ближайшие встречи';
+      section.append(heading);
+      const dateFormat = new Intl.DateTimeFormat('ru-RU', {
+        timeZone:'Europe/Moscow', day:'numeric', month:'long', year:'numeric',
+        hour:'2-digit', minute:'2-digit'
+      });
+      if (upcoming.length) {
+        const list = document.createElement('ul');
+        for (const item of upcoming) {
+          const li = document.createElement('li');
+          const title = document.createElement('strong');
+          title.className = 'today-meeting-title'; title.textContent = item.title;
+          const time = document.createElement('time'); time.dateTime = item.starts_at;
+          time.textContent = dateFormat.format(new Date(item.starts_at)) + ' мск';
+          const format = document.createElement('small');
+          format.textContent = item.format === 'online' ? 'Онлайн' :
+            'Очно' + (typeof item.city === 'string' && item.city.trim() ? ' · ' + item.city : '');
+          li.append(title,time,format); list.append(li);
+        }
+        section.append(list);
+      }
+      if (meetings.has_unavailable === true) {
+        const notice = document.createElement('p'); notice.className = 'today-meeting-notice';
+        notice.textContent = 'Среди ваших предстоящих записей есть отменённые или недоступные встречи. Проверьте свои записи.';
+        section.append(notice);
+      }
+      if (meetings.has_more === true) {
+        const more = document.createElement('p'); more.className = 'today-activity-period';
+        more.textContent = 'Показаны ближайшие 3 встречи. Остальные — в ваших записях.';
+        section.append(more);
+      }
+      const link = document.createElement('a'); link.className = 'today-activity-more';
+      link.href = '/community/meetings?view=joined'; link.textContent = 'Мои записи на встречи';
+      section.append(link); fragment.append(section); shown += 1;
+    }
     for (const part of parts) {
       const sectionData = data[part.key] || {};
       const entries = Array.isArray(sectionData.entries) ? sectionData.entries.filter(item =>
@@ -2371,7 +2415,7 @@ function loadTodayActivity(surface) {
     root.replaceChildren();
     if (shown) root.append(fragment);
     else {
-      status('Пока нет непрочитанных ответов, недавних благодарностей или свежих публикаций в ваших группах.');
+      status('Пока нет предстоящих записей на встречи, непрочитанных ответов, недавних благодарностей или свежих публикаций в ваших группах.');
       const link = document.createElement('a'); link.className = 'today-activity-more';
       link.href = '/community/groups?view=clubs'; link.textContent = 'Найти интересный клуб'; root.append(link);
     }
