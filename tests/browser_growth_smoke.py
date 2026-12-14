@@ -718,6 +718,58 @@ def exercise_community_navigation(browser, base):
         context.close()
 
 
+
+def exercise_community_entry_paths(browser, base):
+    context = browser.new_context(viewport={"width": 320, "height": 844}, locale="ru-RU")
+    context.route("**/api/growth/event", lambda route: route.fulfill(status=204))
+    try:
+        page = context.new_page()
+        page.goto(base + "/community", wait_until="networkidle")
+        links = page.locator(".community-start-links a")
+        expect(links).to_have_count(3)
+        for link, href in zip(
+            ("Работа и проекты", "Общение и интересы", "Обучение и развитие"),
+            ("/community/projects", "/community/groups?view=clubs", "/academy"),
+        ):
+            expect(links.filter(has_text=link)).to_have_attribute("href", href)
+        expect(page.locator(".community-profile-link")).to_have_attribute("href", "/community/profile")
+        toggle = page.locator("#reading-mode-toggle")
+        for large in (False, True):
+            if (toggle.get_attribute("aria-pressed") == "true") != large:
+                toggle.click()
+            expect(toggle).to_have_attribute("aria-pressed", str(large).lower())
+            for width in (320, 390, 768):
+                page.set_viewport_size({"width": width, "height": 844})
+                assert page.locator(".community-start-links").evaluate("""container => {
+                    const b = container.getBoundingClientRect();
+                    return [...container.querySelectorAll('a')].every(a => {
+                        const r = a.getBoundingClientRect();
+                        return r.height >= 48 && r.left >= b.left - 1 &&
+                            r.right <= b.right + 1 &&
+                            a.scrollWidth <= a.clientWidth + 2;
+                    });
+                }"""), f"Entry paths must reflow at {width}px (large={large})"
+        page.set_viewport_size({"width": 320, "height": 844})
+        page.screenshot(path=str(OUTPUT / "community-entry-320-large.png"), full_page=True)
+        page.locator(".skip-link").focus()
+        page.locator(".skip-link").press("Enter")
+        expect(page.locator("#community-section-content")).to_be_focused()
+        page.goto(base + "/community", wait_until="networkidle")
+        links.filter(has_text="Работа и проекты").click()
+        expect(page.locator(".community-section-shortcut strong")).to_have_text("Совместные проекты")
+        expect(page.locator('#community-section-content a[href="/community/task-catalog"]')).to_be_visible()
+        page.locator(".community-section-shortcut a").click()
+        expect(page.locator("#community-section-content")).to_be_focused()
+        page.goto(base + "/community", wait_until="networkidle")
+        links.filter(has_text="Общение и интересы").click()
+        expect(page.locator(".community-section-shortcut strong")).to_have_text("Группы и клубы по интересам")
+        page.goto(base + "/community", wait_until="networkidle")
+        links.filter(has_text="Обучение и развитие").click()
+        expect(page.locator("h1")).to_contain_text("Новые навыки")
+    finally:
+        context.close()
+
+
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with socket.socket() as port_socket:
@@ -758,6 +810,7 @@ def main():
                     try:
                         exercise_action_plans(browser, base)
                         exercise_community_navigation(browser, base)
+                        exercise_community_entry_paths(browser, base)
                         exercise(browser, base, receipts_path)
                     finally:
                         browser.close()
