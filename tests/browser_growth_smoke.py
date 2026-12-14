@@ -678,6 +678,46 @@ def exercise_action_plans(browser, base):
         no_script.close()
 
 
+
+def exercise_community_navigation(browser, base):
+    context = browser.new_context(viewport={"width": 320, "height": 844}, locale="ru-RU")
+    context.route("**/api/growth/event", lambda route: route.fulfill(status=204))
+    try:
+        page = context.new_page()
+        page.goto(base + "/community", wait_until="networkidle")
+        tabs = page.locator(".community-tabs")
+        expect(tabs.locator('a[aria-current="page"]')).to_have_attribute("href", "/community")
+        toggle = page.locator("#reading-mode-toggle")
+        for large in (False, True):
+            if (toggle.get_attribute("aria-pressed") == "true") != large:
+                toggle.click()
+            expect(toggle).to_have_attribute("aria-pressed", str(large).lower())
+            for width in (320, 390):
+                page.set_viewport_size({"width": width, "height": 844})
+                assert tabs.evaluate("""nav => {
+                    const bounds = nav.getBoundingClientRect();
+                    const bodySize = parseFloat(getComputedStyle(document.body).fontSize);
+                    const links = [...nav.querySelectorAll('a')].filter(a => a.getClientRects().length);
+                    return links.length >= 2 && links.every(a => {
+                        const rect = a.getBoundingClientRect();
+                        return rect.height >= 48 &&
+                            rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1 &&
+                            parseFloat(getComputedStyle(a).fontSize) >= bodySize;
+                    });
+                }"""), f"Community navigation must fit and preserve readable tap targets at {width}px (large={large})"
+        page.set_viewport_size({"width": 320, "height": 844})
+        target = tabs.locator('a[href="/community/projects"]')
+        target.focus()
+        expect(target).to_be_focused()
+        target.press("Enter")
+        expect(page).to_have_url(re.compile(re.escape(base + "/community/projects") + r"(?:\\?.*)?$"))
+        expect(page.locator('.community-tabs a[aria-current="page"]')).to_have_attribute("href", "/community/projects")
+        expect(page.locator("#reading-mode-toggle")).to_have_attribute("aria-pressed", "true")
+        page.screenshot(path=str(OUTPUT / "community-navigation-320-large.png"), full_page=True)
+    finally:
+        context.close()
+
+
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with socket.socket() as port_socket:
@@ -717,6 +757,7 @@ def main():
                     browser = playwright.chromium.launch(**options)
                     try:
                         exercise_action_plans(browser, base)
+                        exercise_community_navigation(browser, base)
                         exercise(browser, base, receipts_path)
                     finally:
                         browser.close()
