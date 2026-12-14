@@ -263,3 +263,23 @@ body[data-community-page="meetings"] #community-content{font-size:1.0625em;overf
   .community-tabs>a{min-height:48px;min-width:0;max-width:100%;padding:10px 12px;overflow-wrap:anywhere;border-radius:8px 8px 0 0}
   .community-tabs>a[aria-current]{background:var(--pale)}
 }
+
+/* Orientation and useful entry paths without forcing a profile or adding
+   new account state. The same links remain usable without JavaScript. */
+.community-hero-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.community-hero-actions>a{min-height:48px;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.community-profile-link{display:inline-flex;align-items:center;color:#fff;text-decoration:underline;padding:8px 0}
+.community-hero>div>.community-entry-note{font-size:.95em;margin:12px 0 0;color:#e0eee4}
+.community-start{min-width:0}
+.community-start-links{display:grid;gap:8px;margin-top:12px}
+.community-start-links a{display:flex;flex-direction:column;justify-content:center;gap:3px;min-height:48px;min-width:0;max-width:100%;padding:10px 12px;border:1px solid #6d8b7c;border-radius:10px;color:#fff;text-decoration:none;background:#21483b;overflow-wrap:anywhere;line-height:1.45}
+.community-start-links a strong{text-decoration:underline;text-underline-offset:3px}
+.community-start-links a span{color:#e0eee4;font-size:.95em}
+.community-start-links a:hover{background:#315c4d}
+.community-start-links a:focus-visible,.community-profile-link:focus-visible{outline:3px solid #f5d490;outline-offset:3px}
+.community-section-shortcut{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin:18px 0 0;color:var(--forest);overflow-wrap:anywhere}
+.community-section-shortcut>span{min-width:0}
+.community-section-shortcut>a{display:inline-flex;align-items:center;min-height:48px;max-width:100%;font-weight:700;overflow-wrap:anywhere}
+#community-section-content{min-width:0;scroll-margin-top:16px}
+#community-section-content:focus-visible{outline:3px solid #b47c12;outline-offset:4px}
+@media(max-width:760px){.community-hero-actions{align-items:stretch;flex-direction:column}.community-profile-link{justify-content:center}.community-section-shortcut{align-items:flex-start;flex-direction:column;gap:0}.community-section-shortcut>a{min-height:48px}.community-hero>.community-start{padding-left:0}}
