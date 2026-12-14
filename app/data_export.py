@@ -271,6 +271,12 @@ def build_personal_data_snapshot(db, user_id: int) -> dict:
                FROM invitations WHERE candidate_id=?
                ORDER BY created_at DESC,id DESC""",
         )
+        section(
+            "my_task_interests",
+            """SELECT id,task_id,task_version,review_version,note,status,version,
+                      discussion_consent_at,employer_consent_at,connection_id,created_at,updated_at
+               FROM community_employer_task_interests WHERE candidate_id=? ORDER BY updated_at DESC,id DESC""",
+        )
     elif role == "employer":
         data["company_profile"] = _single(
             db,
@@ -308,7 +314,14 @@ def build_personal_data_snapshot(db, user_id: int) -> dict:
                FROM community_employer_task_reviews r JOIN community_employer_tasks t ON t.id=r.task_id
                WHERE t.employer_id=? ORDER BY r.updated_at DESC,r.task_id DESC""",
         )
-        # Do not export candidate IDs, contact details or applicant profiles.
+        section(
+            "my_task_interest_decisions",
+            """SELECT i.id,i.task_id,i.task_version,i.review_version,i.status,i.version,
+                      i.employer_consent_at,i.connection_id,i.created_at,i.updated_at
+               FROM community_employer_task_interests i JOIN community_employer_tasks t ON t.id=i.task_id
+               WHERE t.employer_id=? ORDER BY i.updated_at DESC,i.id DESC""",
+        )
+        # Do not export candidate IDs, notes, contact details or applicant profiles.
         section(
             "my_invitation_actions",
             """SELECT id,vacancy_id,status,share_consent,contact_shared,

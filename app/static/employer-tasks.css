@@ -8,10 +8,13 @@
 .task-main{overflow-wrap:anywhere}
 .task-main .field,.task-main .profile-form{min-width:0}
 #market-filter{grid-template-columns:minmax(0,1fr)}
-#market-filter input,#market-filter select{max-width:100%}
+#market-filter input,#market-filter select,.task-interest-form textarea{max-width:100%}
 .task-main .actions>*{min-width:0;max-width:100%}
 .task-main .button{white-space:normal;overflow-wrap:anywhere}
+.task-interest-form .consent-label{min-width:0;overflow-wrap:anywhere}
+.task-interest-form .consent-label>span{min-width:0}
 @media(max-width:480px){
   .header-row nav{justify-content:flex-start;column-gap:18px;row-gap:2px}
   .header-row nav a{min-height:44px;display:flex;align-items:center}
+  .task-interest-form .actions{display:grid;grid-template-columns:minmax(0,1fr)}
 }

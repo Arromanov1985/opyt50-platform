@@ -125,7 +125,8 @@ def _market_page(moderation=False):
              "Одобрение не подтверждает надёжность компании или качество будущего проекта."
              if moderation else
              "Здесь показаны только одобренные текущие редакции задач компаний. Для просмотра нужен "
-             "активный опубликованный профессиональный профиль. Отклики и начало сотрудничества пока не подключены.")
+             "активный опубликованный профессиональный профиль. Предложите свой опыт и дождитесь решения компании. "
+             "При взаимном согласии можно обсудить задачу внутри СТАЖНО; личные контакты не передаются автоматически.")
     return HTMLResponse(f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
 <title>{title} | СТАЖНО</title><link rel="stylesheet" href="{_asset('community.css')}">
@@ -133,7 +134,7 @@ def _market_page(moderation=False):
 </head><body data-task-market="{'moderation' if moderation else 'catalog'}">
 <a class="skip-link" href="#market-main">К основному содержанию</a><header class="community-header"><div class="wrap header-row">
 <a href="/" class="brand">стажно<span class="brand-dot">.</span>ру</a><nav aria-label="Навигация">
-<a href="/community/projects">Проекты</a><a href="/community/profile">Мой профиль</a><a href="/community/employer-tasks">Мои задачи компании</a><a href="/#dashboard">Кабинет</a></nav>
+<a href="/community/projects">Проекты</a><a href="/community/profile">Мой профиль</a><a href="/community/task-interests">Предложения по задачам</a><a href="/#dashboard">Кабинет</a></nav>
 <div class="header-actions"><button id="market-reading-mode" type="button" class="text-button" aria-pressed="false">Аа Крупный текст</button></div></div></header>
 <main class="wrap task-main" id="market-main"><span class="eyebrow">БИРЖА ПРОФЕССИОНАЛЬНОГО ОПЫТА</span>
 <h1>{title}</h1><p>{intro}</p><p class="help">Технический режим: используйте только учебные данные.</p>
@@ -141,6 +142,28 @@ def _market_page(moderation=False):
 <div id="market-list" aria-live="polite"></div><div id="market-pager" class="actions"></div>
 <noscript>Для защищённого просмотра задач включите JavaScript.</noscript></main></body></html>""",
         headers={"Cache-Control":"no-store","Pragma":"no-cache","X-Robots-Tag":"noindex, nofollow"})
+
+
+def _interests_page():
+    # Only a shell: all account-bound records are loaded after actor checks.
+    return HTMLResponse(f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>Предложения по задачам | СТАЖНО</title>
+<link rel="stylesheet" href="{_asset('community.css')}">
+<link rel="stylesheet" href="{_asset('employer-tasks.css')}">
+<script defer src="{_asset('employer-task-market.js')}"></script></head><body data-task-market="interests">
+<a class="skip-link" href="#market-main">К основному содержанию</a>
+<header class="community-header"><div class="wrap header-row"><a href="/" class="brand">стажно<span class="brand-dot">.</span>ру</a>
+<nav aria-label="Навигация"><span id="market-role-links"></span><a href="/community/connections">Мои связи</a><a href="/#dashboard">Кабинет</a></nav>
+<div class="header-actions"><button id="market-reading-mode" type="button" class="text-button" aria-pressed="false">Аа Крупный текст</button></div></div></header>
+<main class="wrap task-main" id="market-main"><span class="eyebrow">БИРЖА ПРОФЕССИОНАЛЬНОГО ОПЫТА</span>
+<h1 id="market-heading">Предложения по задачам</h1>
+<p>Здесь видны ваши предложения, решения и следующий шаг. Взаимный интерес означает готовность обсудить задачу.</p>
+<p class="help">Согласие на разговор не означает трудоустройство, выполнение проекта или оплату. Личные контакты из аккаунта остаются скрыты.</p>
+<p id="market-status" role="status" aria-live="polite">Проверяем доступ…</p>
+<section id="market-controls"></section><div id="market-list" aria-live="polite"></div><div id="market-pager" class="actions"></div>
+<noscript>Для просмотра собственных предложений включите JavaScript.</noscript></main></body></html>""",
+        headers={"Cache-Control": "no-store", "Pragma": "no-cache", "X-Robots-Tag": "noindex, nofollow"})
 
 
 def install_task_review_routes(app, community_user, throttle, get_connection, allowed, audit, editable):
@@ -159,6 +182,10 @@ def install_task_review_routes(app, community_user, throttle, get_connection, al
     @app.get("/community/employer-task-reviews", include_in_schema=False)
     def reviews_page():
         return _market_page(True)
+
+    @app.get("/community/task-interests", include_in_schema=False)
+    def interests_page():
+        return _interests_page()
 
     @app.post(URL + "/{task_id}/publication")
     def submit(task_id: str, data: SubmitReview, request: Request,
@@ -255,6 +282,7 @@ def install_task_review_routes(app, community_user, throttle, get_connection, al
     @app.get(CATALOG)
     def catalog(q: str=Query("",max_length=100), city: str=Query("",max_length=80),
                 meeting_format: FORMAT|None=None, commitment: COMMITMENT|None=None,
+                task: str=Query("",max_length=64),
                 page: int=Query(1,ge=1,le=10000), user: dict=Depends(community_user),
                 db=Depends(get_connection)):
         allowed(user,"candidate")
@@ -262,8 +290,10 @@ def install_task_review_routes(app, community_user, throttle, get_connection, al
             raise HTTPException(403,"Для каталога нужен активный опубликованный профессиональный профиль")
         query,place=q.strip().casefold(),city.strip().casefold()
         fmt,term=meeting_format or "",commitment or ""
-        rows=_visible_cards(db,status="approved",candidate_id=user["id"],query=query,
+        rows=_visible_cards(db,task_id=task,status="approved",candidate_id=user["id"],query=query,
                             place=place,fmt=fmt,term=term,limit=PAGE_SIZE+1,
                             offset=(page-1)*PAGE_SIZE).fetchall()
-        return _private({"tasks":[_card(row) for row in rows[:PAGE_SIZE]],
+        from .employer_task_interests import catalog_interest
+        return _private({"tasks":[{**_card(row), "interest":catalog_interest(db,row,user["id"])}
+                                  for row in rows[:PAGE_SIZE]],
                          "page":page,"has_more":len(rows)>PAGE_SIZE})

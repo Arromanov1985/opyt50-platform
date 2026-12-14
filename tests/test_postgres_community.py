@@ -6,6 +6,8 @@ an existing or production database. Ordinary local pytest runs skip this file.
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import re
+import secrets
+from threading import Event
 from uuid import uuid4
 
 import pytest
@@ -23,7 +25,8 @@ from test_postgres_runtime import runtime_db  # noqa: F401 - shared isolated PG 
 
 
 XHR = {"X-Requested-With": "OPYT50"}
-PASSWORD = "CommunityPGSynthetic2026!"
+# Share one ephemeral value across initial login and later reauthentication.
+PASSWORD = secrets.token_urlsafe(32)
 
 
 def _checked(response, expected=(200, 201)):
@@ -370,4 +373,90 @@ def test_community_additive_startup_and_consented_conversation_in_postgresql(run
             assert db.execute("SELECT COUNT(*) FROM community_connections").fetchone()[0] == 1
             assert db.execute("SELECT COUNT(*) FROM job_applications").fetchone()[0] == 0
             assert db.execute("SELECT COUNT(*) FROM invitations").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("restriction", ["privacy", "disabled"])
+def test_task_interest_retries_and_restriction_locks_in_postgresql(runtime_db, monkeypatch, restriction):
+    """The real database serializes mutually consented proposals and restrictions."""
+    from app import community as community_module
+    from app import employer_task_interests as interest_module
+    from test_employer_task_interests import approved_task, proposal, decision, history, checked
+
+    for key, value in {
+        "OPYT50_ADMIN_MFA_MODE": "off", "OPYT50_MAIL_WORKER_ENABLED": "0",
+        "OPYT50_SMTP_HOST": "", "OPYT50_MAIL_FROM": "", "OPYT50_ENV": "development",
+        "OPYT50_PUBLIC_URL": "",
+    }.items():
+        monkeypatch.setenv(key, value)
+    with postgres_database(runtime_db) as db:
+        password_hash = make_password_hash(PASSWORD)
+        db.execute("UPDATE users SET password_hash=?", (password_hash,))
+        db.execute("INSERT INTO users(id,email,password_hash,role,name) VALUES(3,?,?,'admin','Модератор')",
+                   ("task-admin@example.invalid", password_hash))
+    app = create_app("unused-pg-task-interests")
+    with ExitStack() as stack:
+        clients = {key: stack.enter_context(TestClient(app, base_url="https://testserver"))
+                   for key in ("first", "employer", "admin")}
+        ids = {"first": 1, "employer": 2, "admin": 3}
+        for key, email in (("first", "c@example.invalid"), ("employer", "e@example.invalid"),
+                           ("admin", "task-admin@example.invalid")):
+            checked(clients[key].post("/api/login", headers=XHR, json={"email": email, "password": PASSWORD}))
+        profile = _profile(clients["first"], "Специалист проекта")
+        _publish(clients["first"], clients["admin"], profile)
+        task, review, _ = approved_task(clients, ids)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(proposal, clients, ids, task, review) for _ in range(2)]
+            rows = [checked(future.result())["interest"] for future in futures]
+        assert rows[0]["id"] == rows[1]["id"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(decision, clients, ids, rows[0]) for _ in range(2)]
+            accepted = [checked(future.result())["interest"] for future in futures]
+        assert accepted[0] == accepted[1] and accepted[0]["can_message"]
+        second_task, second_review, _ = approved_task(clients, ids, title="Вторая задача компании")
+        pending = checked(proposal(clients, ids, second_task, second_review))["interest"]
+
+        # Pause a real restrictive request immediately after it acquires its
+        # actor lock; acceptance must wait and then see the committed guard.
+        # Events establish the ordering, without depending on sleep timing.
+        restriction_locked, acceptance_started, release_restriction = Event(), Event(), Event()
+        real_lock = community_module._lock_actors
+
+        def held_restriction_lock(db, *actors):
+            real_lock(db, *actors)
+            if actors == (ids["first"],):
+                restriction_locked.set()
+                assert release_restriction.wait(10), "Restriction lock test was not released"
+
+        def accepting_lock(db, *actors):
+            acceptance_started.set()
+            real_lock(db, *actors)
+
+        monkeypatch.setattr(community_module, "_lock_actors", held_restriction_lock)
+        monkeypatch.setattr(interest_module, "_lock_actors", accepting_lock)
+
+        def restrict():
+            if restriction == "privacy":
+                return clients["first"].post("/api/account/privacy-requests", headers=XHR,
+                                              json={"kind": "stop_processing"})
+            return clients["admin"].patch("/api/admin/users/1/status", headers=XHR,
+                                           json={"status": "disabled"})
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            restricted = pool.submit(restrict)
+            try:
+                assert restriction_locked.wait(10), "Restriction did not acquire the common actor lock"
+                rejected = pool.submit(decision, clients, ids, pending)
+                assert acceptance_started.wait(10), "Acceptance did not reach its actor lock"
+            finally:
+                release_restriction.set()
+            assert restricted.result().status_code in {200, 201}
+            assert rejected.result().status_code == 409
+        employer_history = history(clients, ids, "employer")["interests"]
+        assert all(not row["available"] and not row["can_message"] for row in employer_history)
+        assert all(row["note"] == "" and row["task"] is None for row in employer_history)
+        with postgres_database(runtime_db) as db:
+            assert db.execute("SELECT COUNT(*) FROM community_connections").fetchone()[0] == 1
+            assert db.execute("SELECT status FROM community_employer_task_interests WHERE id=?",
+                              (pending["id"],)).fetchone()[0] == "pending"
+            assert db.execute("SELECT COUNT(*) FROM community_employer_task_interests").fetchone()[0] == 2
 

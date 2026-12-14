@@ -1834,6 +1834,8 @@ def install_routes(app) -> None:
             raise HTTPException(404, "Пользователь не найден")
         if target["role"] == "admin" or user_id == user["id"]:
             raise HTTPException(403, "Нельзя менять статус администратора")
+        from .community import _lock_actors
+        _lock_actors(db, user_id)
         db.execute("""INSERT INTO account_controls(user_id,status) VALUES(?,?)
                       ON CONFLICT(user_id) DO UPDATE SET status=excluded.status""", (user_id, data.status))
         if data.status == "disabled":
