@@ -152,7 +152,15 @@ def academy_index(courses=None):
         '<div class="jr-breadcrumb"><a href="/">Главная</a> / Обучение</div>'
         '<section class="jr-hero"><span class="jr-kicker">АКАДЕМИЯ СТАЖНО</span>'
         '<h1>Новые навыки — в вашем темпе</h1><p>Бесплатные практические курсы. Читайте уроки, '
-        'выполняйте упражнения и проверяйте себя без регистрации.</p></section>' +
+        'выполняйте упражнения и проверяйте себя без регистрации.</p></section>'
+        '<section class="ac-panel ac-continue" id="ac-continue" aria-labelledby="ac-continue-title" hidden>'
+        '<div><h2 id="ac-continue-title">Продолжите обучение</h2>'
+        '<p id="ac-continue-course"></p><p id="ac-continue-progress"></p>'
+        '<p class="ac-small">Прогресс сохранён в этом браузере, а не в личном кабинете. '
+        'На общем устройстве его могут видеть другие пользователи.</p>'
+        '<p class="ac-small" id="ac-continue-warning" hidden>Браузер может не сохранить новые результаты.</p></div>'
+        '<div class="ac-continue-actions"><a class="jr-primary" id="ac-continue-link" href="#ac-catalog">К следующему уроку</a>'
+        '<button type="button" class="jr-save-button" id="ac-continue-all" hidden>Все начатые курсы</button></div></section>' +
         _program_cards(courses) +
         '<section class="jr-list" id="ac-catalog"><h2 class="jr-list-title">Доступные курсы</h2>'
         '<section class="ac-panel ac-learning" id="ac-learning" aria-labelledby="ac-learning-title" hidden>'

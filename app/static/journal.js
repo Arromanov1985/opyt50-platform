@@ -312,9 +312,35 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!course.completed.size) return 'new';
     return course.completed.size === course.lessons.length ? 'complete' : 'active';
   }
+  const continuePanel = document.getElementById('ac-continue');
+  function drawContinue(activeCards, unavailable) {
+    if (!continuePanel) return;
+    if (!activeCards.length) {
+      const restoreFocus = continuePanel.contains(document.activeElement);
+      continuePanel.hidden = true;
+      if (restoreFocus) filters.find(button=>button.dataset.acFilter==='all')?.focus();
+      return;
+    }
+    const card = activeCards[0];
+    const course = courses.get(card.dataset.acCourse);
+    const next = course.lessons.find(item=>!course.completed.has(item));
+    if (!next) return;
+    document.getElementById('ac-continue-course').textContent = card.querySelector('h2 a').textContent;
+    document.getElementById('ac-continue-progress').textContent =
+      'Пройдено ' + course.completed.size + ' из ' + course.lessons.length + ' уроков';
+    document.getElementById('ac-continue-link').href =
+      '/academy/' + encodeURIComponent(course.slug) + '/' + encodeURIComponent(next);
+    document.getElementById('ac-continue-warning').hidden = !unavailable;
+    const all = document.getElementById('ac-continue-all');
+    all.hidden = activeCards.length < 2;
+    all.textContent = 'Все начатые курсы (' + activeCards.length + ')';
+    continuePanel.hidden = false;
+    if (all.hidden && document.activeElement === all) document.getElementById('ac-continue-link').focus();
+  }
   function drawLearning() {
     if (!learning || !catalogCards.length) return;
     const counts = {all:catalogCards.length, active:0, complete:0};
+    const activeCards = [];
     let shown = 0;
     let unavailable = !storageWritable || writeFailed;
     const words = normalizeSearch(queryInput?.value).split(/\s+/).filter(Boolean);
@@ -325,6 +351,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const course = courses.get(card.dataset.acCourse);
       const status = learningState(course);
       if (status !== 'new') counts[status]++;
+      if (status === 'active' && !course.storageUnavailable) activeCards.push(card);
       unavailable ||= course.storageUnavailable;
       const searchable = normalizeSearch(card.dataset.acSearch);
       const matches = words.every(word=>searchable.includes(word)) &&
@@ -351,7 +378,14 @@ document.addEventListener('DOMContentLoaded', () => {
         : 'Выберите курс и успешно пройдите самопроверку в уроке.';
     }
     learning.hidden = false;
+    drawContinue(activeCards, unavailable);
   }
+  document.getElementById('ac-continue-all')?.addEventListener('click', () => {
+    learningFilter = 'active';
+    discovery?.reset();
+    drawLearning();
+    filters.find(button=>button.dataset.acFilter==='active')?.focus();
+  });
   const programPanels = [...document.querySelectorAll('[data-ac-program]')];
   function drawPrograms() {
     for (const panel of programPanels) {
