@@ -276,6 +276,18 @@ COMMUNITY_DDL = (
         UNIQUE(employer_id,client_key)
     )""",
     "CREATE INDEX IF NOT EXISTS idx_community_employer_tasks_owner ON community_employer_tasks(employer_id,updated_at,id)",
+    """CREATE TABLE IF NOT EXISTS community_employer_task_reviews (
+        task_id TEXT PRIMARY KEY REFERENCES community_employer_tasks(id) ON DELETE CASCADE,
+        task_version INTEGER NOT NULL CHECK(task_version>=1),
+        version INTEGER NOT NULL CHECK(version>=1),
+        company_name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','hidden','withdrawn')),
+        consent_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        reviewed_at TEXT,
+        reason TEXT NOT NULL DEFAULT ''
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_employer_task_reviews_queue ON community_employer_task_reviews(status,updated_at,task_id)",
     """CREATE TABLE IF NOT EXISTS community_opportunities (
         entry_id TEXT PRIMARY KEY REFERENCES community_feed_entries(id) ON DELETE CASCADE,
         intent TEXT NOT NULL CHECK(intent IN ('offer','seek','organize','join')),
@@ -1263,7 +1275,7 @@ def install_community_routes(app) -> None:
     install_portfolio_routes(app, community_user, throttle, get_connection, allowed, record_security_event)
 
     from .employer_tasks import install_employer_task_routes
-    install_employer_task_routes(app, community_user, throttle, get_connection, allowed)
+    install_employer_task_routes(app, community_user, throttle, get_connection, allowed, record_security_event)
 
     from .today_preferences import install_today_preferences
     install_today_preferences(app, community_user, throttle, get_connection, allowed)

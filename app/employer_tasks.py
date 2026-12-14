@@ -1,4 +1,4 @@
-"""Private task briefs for employers. No publication or application routes."""
+"""Employer task briefs. Review and catalogue are installed separately."""
 from __future__ import annotations
 
 from typing import Literal
@@ -84,10 +84,10 @@ def _page() -> HTMLResponse:
 <script src="{_asset('employer-tasks.js')}" defer></script></head><body>
 <a class="skip-link" href="#task-main">К основному содержанию</a>
 <header class="community-header"><div class="wrap header-row"><a class="brand" href="/" aria-label="СТАЖНО — на главную"><img src="/static/brand-symbol.svg" width="32" height="32" alt=""><span class="brand-word">стажно<span class="brand-dot">.</span>ру</span></a>
-<nav aria-label="Основное меню"><a href="/#dashboard">Мой кабинет</a><a href="/community/projects">Проекты</a><a href="/community">Сообщество</a></nav>
+<nav aria-label="Основное меню"><a href="/#dashboard">Мой кабинет</a><a href="/community/projects">Проекты</a><a href="/community/task-catalog">Задачи компаний</a><a href="/community">Сообщество</a></nav>
 <div class="header-actions"><button type="button" id="task-reading-mode" class="text-button" aria-pressed="false">Аа Крупный текст</button></div></div></header>
 <main id="task-main" class="wrap task-main"><div class="section-heading"><div><span class="eyebrow">БИРЖА ПРОФЕССИОНАЛЬНОГО ОПЫТА</span><h1>Мои проектные задачи</h1><p>Опишите конкретный результат, для которого компании нужен опыт специалиста.</p></div></div>
-<section class="panel task-intro"><h2>Подготовка задачи</h2><p>Это приватные черновики работодателя. Сейчас они не публикуются, не показываются кандидатам, не создают вакансий и не принимают отклики. Оплата и условия — только описание для будущего обсуждения.</p><p class="help">В тестовом режиме используйте вымышленные данные. Не добавляйте телефоны, ссылки, личные данные и коммерческие тайны.</p></section>
+<section class="panel task-intro"><h2>Подготовка задачи</h2><p>Сохранённый черновик виден только вашей компании. Отправка на проверку требует отдельного согласия. Только одобренная редакция доступна участникам с опубликованным профессиональным профилем. Изменение текста или архивирование снимает её с показа. Отклики и платежи пока не подключены.</p><p class="help">В тестовом режиме используйте вымышленные данные. Не добавляйте телефоны, ссылки, личные данные и коммерческие тайны.</p></section>
 <p id="task-status" role="status" aria-live="polite">Проверяем аккаунт…</p><div id="task-access"></div><div id="task-workspace" hidden></div>
 <noscript><p>Для работы с приватными черновиками включите JavaScript.</p></noscript></main>
 <footer class="community-footer wrap"><p><strong>СТАЖНО.</strong> Ваш опыт работает на вас.</p><a href="/#dashboard">Вернуться в кабинет</a></footer></body></html>"""
@@ -95,7 +95,8 @@ def _page() -> HTMLResponse:
                                          "X-Robots-Tag": "noindex, nofollow"})
 
 
-def install_employer_task_routes(app, community_user, throttle, get_connection, allowed):
+def install_employer_task_routes(app, community_user, throttle, get_connection, allowed, record_security_event):
+    from .employer_task_reviews import install_task_review_routes, owner_reviews, company_name
     def editable(user, db, request):
         allowed(user, "employer")
         owner = user["id"]
@@ -125,6 +126,7 @@ def install_employer_task_routes(app, community_user, throttle, get_connection, 
         ).fetchall()
         company = _has_company(db, owner)
         return _private({"tasks": [_dto(row) for row in rows],
+                         "reviews": owner_reviews(db, owner), "company_name": company_name(db, owner),
                          "can_edit": company and _active_account(db, owner),
                          "has_company": company, "limit": TASK_LIMIT})
 
@@ -189,3 +191,6 @@ def install_employer_task_routes(app, community_user, throttle, get_connection, 
             (data.state, _now(), owner, task_id, data.expected_version),
         )
         return _private(_committed(db, {"task": _dto(_owned(db, owner, task_id))}))
+
+    install_task_review_routes(app, community_user, throttle, get_connection, allowed,
+                               record_security_event, editable)

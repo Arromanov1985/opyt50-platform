@@ -52,6 +52,9 @@ def community(tmp_path):
         login = mutate(clients["admin"], "POST", "/api/login",
                        {"email": "moderator@community.example.invalid", "password": PASSWORD})
         assert login.status_code == 200, login.text
+        with database(app.state.db_path) as db:
+            ids["admin"] = db.execute("SELECT id FROM users WHERE email=?",
+                                      ("moderator@community.example.invalid",)).fetchone()["id"]
         yield app, clients, ids
 
 
