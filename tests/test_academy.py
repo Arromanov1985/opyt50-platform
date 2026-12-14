@@ -43,6 +43,9 @@ def test_academy_is_free_public_and_includes_release_manifest(tmp_path):
             assert "https://stazhno.ru" + path in sitemap
         catalog = visitor.get("/academy").text
         assert 'id="ac-learning"' in catalog and "Моё обучение" in catalog
+        assert 'id="ac-continue" aria-labelledby="ac-continue-title" hidden' in catalog
+        assert 'id="ac-continue-link" href="#ac-catalog"' in catalog
+        assert 'На общем устройстве его могут видеть другие пользователи.' in catalog
         for name in ("all", "active", "complete"):
             assert f'data-ac-filter="{name}"' in catalog
         assert catalog.count('class="ac-course-card"') == len(COURSES)
